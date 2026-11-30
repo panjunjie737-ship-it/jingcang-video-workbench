@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="镜仓是一套面向 Windows 的本地优先视频制作工作台，连接框架提取、泰语口播、音画对齐、素材审核和 CapCut 工程交付。">
+    <title>镜仓｜视频制作工作台</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="./" aria-label="镜仓首页">
+        <span class="brand-mark" aria-hidden="true">镜</span>
+        <span><strong>镜仓</strong><small>视频制作工作台</small></span>
+      </a>
+      <nav aria-label="主要导航">
+        <a href="#workflow">能力</a>
+        <a href="#install">安装</a>
+        <a href="https://github.com/panjunjie737-ship-it/jingcang-video-workbench">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">LOCAL-FIRST VIDEO PRODUCTION</p>
+          <h1>把爆款视频拆成框架，<br>再交付成可编辑工程。</h1>
+          <p class="lead">镜仓连接对标视频提取、文案整理与泰语转译、口播生成、音画对齐、产品素材审核、母版制作和 CapCut 工程交付。</p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/panjunjie737-ship-it/jingcang-video-workbench/archive/refs/heads/main.zip">下载 Windows 本地工作台</a>
+            <a class="button secondary" href="https://github.com/panjunjie737-ship-it/jingcang-video-workbench/actions/workflows/ci.yml">查看构建状态</a>
+          </div>
+          <p class="version-note">公开开发者预览版 · 每次 Codex 推送 main 后自动测试并更新本页</p>
+        </div>
+        <aside class="status-card" aria-label="部署状态">
+          <p class="status"><span></span> GitHub Pages 已部署</p>
+          <dl>
+            <div><dt>公开入口</dt><dd>GitHub 默认域名</dd></div>
+            <div><dt>代码更新</dt><dd>main 自动部署</dd></div>
+            <div><dt>视频计算</dt><dd>Windows 本机执行</dd></div>
+            <div><dt>工程交付</dt><dd>CapCut 本机导入</dd></div>
+          </dl>
+        </aside>
+      </section>
+
+      <section class="section" id="workflow">
+        <p class="eyebrow">完整工作流</p>
+        <h2>一条路径看清每个生产节点</h2>
+        <div class="workflow-grid">
+          <article><span>01</span><h3>提取框架</h3><p>接收对标视频，保留原文、时间码和画面结构。</p></article>
+          <article><span>02</span><h3>转译口播</h3><p>中文理解稿、泰文口播稿和局部纠错分别保存。</p></article>
+          <article><span>03</span><h3>音画对齐</h3><p>去气口、口播倍速和原画面节奏共同完成逐段同步。</p></article>
+          <article><span>04</span><h3>审核交付</h3><p>引用产品共用素材库，最终生成可编辑 CapCut 工程。</p></article>
+        </div>
+      </section>
+
+      <section class="section install" id="install">
+        <div>
+          <p class="eyebrow">WINDOWS 本地工作台</p>
+          <h2>下载后在本机完成视频处理</h2>
+          <p>GitHub Pages 不运行 FastAPI、FFmpeg、视觉模型或 CapCut，也不能读取同事电脑的盘符。公开页面负责版本入口和下载；完整工作流由每台 Windows 电脑在本地运行。</p>
+        </div>
+        <ol>
+          <li><strong>下载并解压</strong><span>下载 main 源码包并解压到本机工作目录。</span></li>
+          <li><strong>配置本机路径</strong><span>复制 settings.example.json，并填写媒体引擎与素材目录。</span></li>
+          <li><strong>启动工作台</strong><span>运行“启动工作台.cmd”，打开 http://127.0.0.1:8767。</span></li>
+          <li><strong>接收更新</strong><span>通过仓库提供的 Windows 更新脚本拉取已通过测试的 main。</span></li>
+        </ol>
+      </section>
+
+      <section class="boundary" aria-label="数据边界">
+        <strong>数据边界</strong>
+        <p>公开仓库不包含素材、数据库、账号、API Key、历史任务、工程包或模型权重。团队业务数据继续保留在授权的 Windows 工作环境中。</p>
+      </section>
+    </main>
+
+    <footer>
+      <span>镜仓 Jingcang · Apache-2.0</span>
+      <a href="https://github.com/panjunjie737-ship-it/jingcang-video-workbench/blob/main/docs/public/DEPLOYMENT.md">部署说明</a>
+    </footer>
+  </body>
+</html>

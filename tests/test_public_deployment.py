@@ -111,6 +111,32 @@ def test_public_ci_creates_runtime_settings_before_importing_workbench():
     assert (ROOT / "configs" / "eye_mask.json").is_file()
 
 
+def test_github_pages_publishes_a_static_download_portal():
+    workflow_path = ROOT / ".github" / "workflows" / "pages.yml"
+    portal_path = ROOT / "site" / "index.html"
+
+    assert workflow_path.is_file()
+    assert portal_path.is_file()
+
+    workflow = workflow_path.read_text(encoding="utf-8")
+    portal = portal_path.read_text(encoding="utf-8")
+
+    assert "branches: [main]" in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "pages: write" in workflow
+    assert "id-token: write" in workflow
+    assert "actions/upload-pages-artifact@v3" in workflow
+    assert "actions/deploy-pages@v4" in workflow
+    assert "path: site" in workflow
+
+    assert "镜仓" in portal
+    assert "Windows 本地工作台" in portal
+    assert "archive/refs/heads/main.zip" in portal
+    assert "actions/workflows/ci.yml" in portal
+    assert "GitHub Pages 不运行 FastAPI" in portal
+    assert not (ROOT / "site" / "CNAME").exists()
+
+
 def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):
     audit = load_audit()
     (tmp_path / "unsafe.py").write_text(

@@ -1,5 +1,13 @@
 # 公网部署
 
+## GitHub 默认域名入口
+
+项目的公开说明与下载入口由 GitHub Pages 托管：
+
+`https://panjunjie737-ship-it.github.io/jingcang-video-workbench/`
+
+推送 `main` 中的 `site/` 或 Pages 工作流后，GitHub Actions 会自动更新该地址，不需要购买或配置独立域名。GitHub Pages 只托管静态入口，不能运行 FastAPI、FFmpeg、视觉模型或 CapCut，也不能访问同事电脑的盘符。完整处理能力仍由 Windows 本机工作台提供。
+
 ## 上线前提
 
 - 一台独立 Windows 主机或虚拟机。不要把公开仓库的自动化任务直接接到装有公司素材和个人凭证的电脑。
