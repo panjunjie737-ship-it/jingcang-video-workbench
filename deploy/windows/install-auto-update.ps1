@@ -13,7 +13,7 @@ $updateScript = Join-Path $RepositoryRoot 'deploy\windows\pull-and-verify.ps1'
 if (-not (Test-Path -LiteralPath $updateScript -PathType Leaf)) {
   throw 'The Jingcang updater script is missing.'
 }
-if (-not (Test-Path -LiteralPath (Join-Path $RepositoryRoot '.git') -PathType Container)) {
+if (-not (Test-Path -LiteralPath (Join-Path $RepositoryRoot '.git'))) {
   throw 'RepositoryRoot is not a Git checkout. Clone the repository instead of using a source ZIP when enabling automatic updates.'
 }
 
