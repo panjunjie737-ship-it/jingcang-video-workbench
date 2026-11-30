@@ -20,6 +20,7 @@
 2. `copy settings.example.json settings.json`，按本机目录修改 `engine` 与 `source_roots`。
 3. 创建虚拟环境并安装 `requirements.txt`；需要视觉功能时再安装对应可选依赖和模型。
 4. 运行 `启动工作台.cmd`，打开 `http://127.0.0.1:8767`。
+5. 需要跟随 Codex 的 `main` 自动更新时，使用 `git clone` 安装并双击 `安装自动更新.cmd`；验证通过的更新会在登录或每日空闲时自动应用。
 
 `settings.json`、`.env`、`data/`、素材和工程输出都被排除在 Git 之外。提交前运行：
 

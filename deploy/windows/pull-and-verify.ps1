@@ -1,42 +1,129 @@
+[CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][string]$RepositoryRoot,
   [Parameter(Mandatory = $true)][string]$Python,
-  [string]$ServiceName = ''
+  [string]$ServiceName = '',
+  [switch]$RestartLocal,
+  [string]$GitHubRepository = 'panjunjie737-ship-it/jingcang-video-workbench'
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $RepositoryRoot
+$RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+$Python = (Resolve-Path -LiteralPath $Python).Path
+$statusPath = Join-Path $RepositoryRoot 'data\update-status.json'
+$validationRoot = $null
+$current = ''
+$target = ''
 
-if (-not (Test-Path -LiteralPath '.git' -PathType Container)) {
-  throw 'RepositoryRoot is not a Git checkout.'
-}
-if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
-  throw 'Configured Python executable does not exist.'
-}
-if (git status --porcelain) {
-  throw 'Production checkout has local changes; refusing to overwrite them.'
-}
-
-git fetch --prune origin main
-$current = (git rev-parse HEAD).Trim()
-$target = (git rev-parse origin/main).Trim()
-if ($current -eq $target) {
-  Write-Host "Already current: $current"
-  exit 0
-}
-
-git merge-base --is-ancestor $current $target
-if ($LASTEXITCODE -ne 0) {
-  throw 'Production update is not a fast-forward.'
+function Write-UpdateStatus {
+  param([string]$Status, [string]$Message)
+  $directory = Split-Path -Parent $statusPath
+  New-Item -ItemType Directory -Path $directory -Force | Out-Null
+  $temporary = $statusPath + '.tmp'
+  [ordered]@{
+    status = $Status
+    message = $Message
+    current = $current
+    target = $target
+    checked_at = [DateTimeOffset]::Now.ToString('o')
+  } | ConvertTo-Json | Set-Content -LiteralPath $temporary -Encoding UTF8
+  Move-Item -LiteralPath $temporary -Destination $statusPath -Force
 }
 
-git merge --ff-only $target
-& $Python scripts\public_repo_audit.py
-if ($LASTEXITCODE -ne 0) { throw 'Public repository audit failed after update.' }
-& $Python -m pytest -q tests\test_public_deployment.py tests\test_workbench.py tests\test_framework_intake_failures.py
-if ($LASTEXITCODE -ne 0) { throw 'Core deployment tests failed after update.' }
+try {
+  Set-Location -LiteralPath $RepositoryRoot
+  if (-not (Test-Path -LiteralPath '.git' -PathType Container)) {
+    throw 'RepositoryRoot is not a Git checkout.'
+  }
+  if (git status --porcelain) {
+    throw 'Production checkout has local changes; refusing to overwrite them.'
+  }
 
-if ($ServiceName) {
-  Restart-Service -Name $ServiceName -ErrorAction Stop
+  git fetch --prune origin main
+  if ($LASTEXITCODE -ne 0) { throw 'Could not fetch origin/main.' }
+  $current = (git rev-parse HEAD).Trim()
+  $target = (git rev-parse origin/main).Trim()
+  if ($current -eq $target) {
+    Write-UpdateStatus -Status 'current' -Message 'The local workbench already matches origin/main.'
+    Write-Host "Already current: $current"
+    exit 0
+  }
+
+  git merge-base --is-ancestor $current $target
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Production update is not a fast-forward.'
+  }
+
+  $headers = @{
+    Accept = 'application/vnd.github+json'
+    'User-Agent' = 'Jingcang-Windows-Updater'
+  }
+  $runsUri = "https://api.github.com/repos/$GitHubRepository/actions/runs?head_sha=$target&branch=main&per_page=20"
+  $runs = Invoke-RestMethod -UseBasicParsing -Headers $headers -Uri $runsUri -TimeoutSec 30
+  $verifiedRun = $runs.workflow_runs |
+    Where-Object { $_.name -eq 'public-ci' -and $_.head_sha -eq $target } |
+    Sort-Object -Property created_at -Descending |
+    Select-Object -First 1
+  if (-not $verifiedRun -or $verifiedRun.status -ne 'completed' -or $verifiedRun.conclusion -ne 'success') {
+    throw "origin/main $target has not passed the public-ci workflow yet. The next scheduled check will retry."
+  }
+
+  $validationRoot = Join-Path ([IO.Path]::GetTempPath()) ("jingcang-verify-" + $target.Substring(0, 12))
+  if (Test-Path -LiteralPath $validationRoot) {
+    git worktree remove --force $validationRoot 2>$null
+    if (Test-Path -LiteralPath $validationRoot) {
+      Remove-Item -LiteralPath $validationRoot -Recurse -Force
+    }
+  }
+  git worktree add --detach $validationRoot $target
+  if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated update validation checkout.' }
+
+  Copy-Item -LiteralPath (Join-Path $validationRoot 'settings.example.json') -Destination (Join-Path $validationRoot 'settings.json')
+  $requirementsChanged = $false
+  git diff --quiet $current $target -- requirements.txt requirements-dev.txt
+  if ($LASTEXITCODE -eq 1) { $requirementsChanged = $true }
+  elseif ($LASTEXITCODE -ne 0) { throw 'Could not compare dependency manifests.' }
+  if ($requirementsChanged) {
+    & $Python -m pip install -r (Join-Path $validationRoot 'requirements.txt') -r (Join-Path $validationRoot 'requirements-dev.txt')
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed; the current version remains active.' }
+  }
+
+  $previousEngine = $env:MATERIAL_ENGINE
+  try {
+    $env:MATERIAL_ENGINE = $validationRoot
+    Push-Location -LiteralPath $validationRoot
+    & $Python scripts\public_repo_audit.py
+    if ($LASTEXITCODE -ne 0) { throw 'Public repository audit failed before activation.' }
+    & $Python -m pytest -q tests\test_public_deployment.py tests\test_framework_intake_failures.py
+    if ($LASTEXITCODE -ne 0) { throw 'Local deployment tests failed before activation.' }
+  }
+  finally {
+    Pop-Location
+    $env:MATERIAL_ENGINE = $previousEngine
+  }
+
+  Set-Location -LiteralPath $RepositoryRoot
+  git worktree remove --force $validationRoot
+  if ($LASTEXITCODE -ne 0) { throw 'Could not remove the update validation checkout.' }
+  $validationRoot = $null
+
+  git merge --ff-only $target
+  if ($LASTEXITCODE -ne 0) { throw 'Could not activate the verified update.' }
+
+  if ($ServiceName) {
+    Restart-Service -Name $ServiceName -ErrorAction Stop
+  }
+  elseif ($RestartLocal) {
+    & (Join-Path $RepositoryRoot 'deploy\windows\restart-local.ps1') -RepositoryRoot $RepositoryRoot -Python $Python
+  }
+  Write-UpdateStatus -Status 'updated' -Message 'Verified origin/main and activated the update.'
+  Write-Host "Activated $target"
 }
-Write-Host "Activated $target"
+catch {
+  if ($validationRoot -and (Test-Path -LiteralPath $validationRoot)) {
+    Set-Location -LiteralPath $RepositoryRoot
+    git worktree remove --force $validationRoot 2>$null
+  }
+  Write-UpdateStatus -Status 'failed' -Message $_.Exception.Message
+  throw
+}

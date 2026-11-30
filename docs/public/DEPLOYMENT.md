@@ -38,6 +38,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\pull-and-ve
 
 该脚本只接受 `main` 的 fast-forward 更新；更新后先做公开审计和核心测试，全部通过才重启指定服务。`settings.json` 和 `data/` 不属于 Git，因此不会被覆盖。
 
+## 个人电脑自动同步
+
+第一版只在个人 Windows 电脑运行时，应使用 `git clone` 安装仓库，而不是只下载 ZIP。完成 Python 环境和 `settings.json` 配置后，双击 `安装自动更新.cmd`。它会为当前 Windows 用户创建 `Jingcang Auto Update` 计划任务：登录 Windows 时检查一次，并在每天 04:00、电脑空闲时再次检查。
+
+自动更新遵循以下顺序：
+
+1. 获取远端 `main`，拒绝非快进更新和本地未提交修改。
+2. 确认目标提交的 GitHub `public-ci` 已成功。
+3. 在临时 Git worktree 中执行脱敏审计和本机部署测试。
+4. 验证通过后才快进本地版本并重启本机工作台。
+5. 把结果写入 `data/update-status.json`。
+
+`settings.json`、`data/`、本机素材和 CapCut 草稿都不在 Git 中，不会随源码更新被覆盖。正在开发源码时不要在该生产副本启用自动更新；自动更新会拒绝包含未提交修改的工作区。
+
 ## 仍需人工提供的生产条件
 
 仓库可以立即公开，但真正的公网 URL 还需要生产主机、域名和证书。GitHub 本身不会运行 FastAPI、FFmpeg 或 CapCut，也不能读取各同事电脑的本机素材。

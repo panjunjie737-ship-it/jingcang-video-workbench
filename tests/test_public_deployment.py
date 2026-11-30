@@ -1,9 +1,10 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -136,6 +137,56 @@ def test_github_pages_publishes_a_static_download_portal():
     assert "actions/workflows/ci.yml" in portal
     assert "GitHub Pages 不运行 FastAPI" in portal
     assert not (ROOT / "site" / "CNAME").exists()
+
+
+def test_windows_auto_update_installer_schedules_verified_local_sync():
+    powershell = shutil.which("powershell.exe") or shutil.which("pwsh")
+    if not powershell:
+        pytest.skip("PowerShell is required for the Windows deployment contract")
+
+    installer = ROOT / "deploy" / "windows" / "install-auto-update.ps1"
+    assert installer.is_file()
+
+    result = subprocess.run(
+        [
+            powershell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(installer),
+            "-RepositoryRoot",
+            str(ROOT),
+            "-Python",
+            sys.executable,
+            "-DryRun",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    plan = json.loads(result.stdout)
+
+    assert plan["task_name"] == "Jingcang Auto Update"
+    assert PureWindowsPath(plan["repository_root"]).is_absolute()
+    assert plan["repository_root"] in plan["command"]
+    assert plan["triggers"] == ["logon", "daily-04:00"]
+    assert "pull-and-verify.ps1" in plan["command"]
+    assert "-RestartLocal" in plan["command"]
+
+
+def test_windows_updater_validates_target_before_activation():
+    updater = (ROOT / "deploy" / "windows" / "pull-and-verify.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    validation = updater.index("git worktree add")
+    activation = updater.index("git merge --ff-only")
+    assert validation < activation
+    assert "public-ci" in updater
+    assert "scripts\\public_repo_audit.py" in updater
+    assert "update-status.json" in updater
+    assert "RestartLocal" in updater
 
 
 def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):
