@@ -107,6 +107,8 @@ def test_public_ci_creates_runtime_settings_before_importing_workbench():
     tests = workflow.index("Run core tests")
     assert configure < tests
     assert "Copy-Item settings.example.json settings.json" in workflow
+    assert "MATERIAL_ENGINE: ${{ github.workspace }}" in workflow
+    assert (ROOT / "configs" / "eye_mask.json").is_file()
 
 
 def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):

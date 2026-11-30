@@ -1,0 +1,39 @@
+{
+  "product": "眼膜",
+  "output_directory": "_素材库输出_v2",
+  "detector": {
+    "type": "content",
+    "threshold": 31.0,
+    "minimum_seconds": 1.5,
+    "maximum_seconds": 6.0,
+    "speech_maximum_seconds": 8.0,
+    "target_seconds": 3.5
+  },
+  "classification": {
+    "model": "ViT-B-32",
+    "pretrained": "laion2b_s34b_b79k",
+    "batch_size": 64,
+    "frames_per_clip": 3,
+    "prototype_weight": 0.85,
+    "minimum_confidence": 0.32,
+    "minimum_margin": 0.03
+  },
+  "encoding": {
+    "video_codec": "libx264",
+    "preset": "ultrafast",
+    "crf": 20,
+    "audio_codec": "aac"
+  },
+  "categories": [
+    {"name": "使用前眼周问题", "roles": ["痛点", "使用前"], "prompts": ["dark circles and eye bags before skincare", "person pointing at tired under-eye skin"]},
+    {"name": "产品包装展示", "roles": ["产品引入", "产品特写", "卖点"], "prompts": ["close-up eye mask skincare packaging", "hands displaying a cosmetic jar or box"]},
+    {"name": "取出眼膜与眼膜特写", "roles": ["产品质感", "取用过程"], "prompts": ["taking gel eye patches from a jar", "a translucent under-eye patch held in hand"]},
+    {"name": "精华质地展示", "roles": ["质地", "卖点"], "prompts": ["skincare serum texture shown on hand or arm", "wet glossy essence on skin"]},
+    {"name": "贴敷调整与按摩", "roles": ["使用方法", "操作过程"], "prompts": ["hands applying or adjusting patches under the eyes", "fingers massaging skin around the eyes"]},
+    {"name": "佩戴眼膜展示", "roles": ["使用中", "人物展示"], "prompts": ["portrait wearing gel patches under both eyes", "face with under-eye skincare masks"]},
+    {"name": "撕下眼膜过程", "roles": ["完成动作", "使用过程"], "prompts": ["peeling off under-eye patches", "removing gel eye masks from the face"]},
+    {"name": "使用后效果展示", "roles": ["效果", "使用后", "结尾"], "prompts": ["smooth bright under-eye skin after skincare", "beauty result portrait after eye mask"]},
+    {"name": "人物口播", "roles": ["口播", "讲解", "推荐"], "prompts": ["beauty influencer talking directly to camera", "person explaining a skincare product"]},
+    {"name": "其他", "roles": ["转场", "补充画面"], "prompts": ["unclear transition or unrelated miscellaneous scene"]}
+  ]
+}

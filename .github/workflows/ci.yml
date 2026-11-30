@@ -12,6 +12,8 @@ permissions:
 jobs:
   test-and-package:
     runs-on: windows-latest
+    env:
+      MATERIAL_ENGINE: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
