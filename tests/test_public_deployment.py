@@ -122,6 +122,7 @@ def test_github_pages_publishes_a_static_download_portal():
     portal = portal_path.read_text(encoding="utf-8")
 
     assert "branches: [main]" in workflow
+    assert "paths:" not in workflow
     assert "workflow_dispatch:" in workflow
     assert "pages: write" in workflow
     assert "id-token: write" in workflow
