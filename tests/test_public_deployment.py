@@ -146,7 +146,6 @@ def test_windows_auto_update_installer_schedules_verified_local_sync():
 
     installer = ROOT / "deploy" / "windows" / "install-auto-update.ps1"
     assert installer.is_file()
-    deployment_python = os.environ.get("JINGCANG_DEPLOYMENT_PYTHON", sys.executable)
 
     result = subprocess.run(
         [
@@ -159,7 +158,7 @@ def test_windows_auto_update_installer_schedules_verified_local_sync():
             "-RepositoryRoot",
             str(ROOT),
             "-Python",
-            deployment_python,
+            powershell,
             "-DryRun",
         ],
         capture_output=True,
