@@ -1,0 +1,7 @@
+export async function renderHistory(ctx,product,identifier){
+  const {api,root,isCurrent,esc,navigate}=ctx;
+  const result=await api('/browser/library/history/'+encodeURIComponent(identifier)+'?product_id='+encodeURIComponent(product.product_id));
+  if(!isCurrent())return;
+  root.innerHTML=`<nav class="product-breadcrumb"><button id="history-back">← 返回${esc(product.name)}框架库</button></nav><div class="page-head"><div><div class="eyebrow">FRAMEWORK HISTORY</div><h1>框架版本记录</h1><p>历史稿只读保留，每次保存均检查版本，防止覆盖他人的修改。</p></div></div>${result.items.map((item,index)=>`<details class="panel" ${index===0?'open':''}><summary>${esc(item.document.name)} · ${esc(item.document.declared_version)} · ${item.is_current?'当前版本':'历史版本'} · ${esc(item.created)}</summary><p>${item.actor==='migration'?'从原框架库完整迁入':'工作台保存'} · ${item.document.segments.length} 段</p>${item.document.segments.map((s,i)=>`<section class="requirement"><h3>第 ${i+1} 段 · ${esc(s.role)}</h3><p>${esc(s.edit_notes)}</p><div class="script-pair"><section><h4>中文文案</h4><p>${esc(s.script_zh)}</p></section><section><h4>泰文文案</h4><p lang="th">${esc(s.script_th)}</p></section></div><p>素材要求：${esc(s.material_description)}</p><details><summary>原文与参考时间</summary><p>${esc(s.script_original)}</p><p>${esc(s.start??'未填')}–${esc(s.end??'未填')} 秒</p></details></section>`).join('')}</details>`).join('')}`;
+  root.querySelector('#history-back').onclick=()=>navigate('products/source/'+encodeURIComponent(product.product_id));
+}

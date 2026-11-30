@@ -1,0 +1,8 @@
+[project]
+name = "material-library-workbench"
+version = "1.0.0"
+description = "Local-first video material review and delivery workbench"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

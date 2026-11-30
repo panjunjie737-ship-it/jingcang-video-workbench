@@ -1,0 +1,82 @@
+// Run against framework_ui_server.py only. All data below is synthetic.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {createRequire}=require('node:module');
+const runtimeRequire=createRequire(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/package.json'));
+const {chromium}=runtimeRequire('playwright');
+
+(async()=>{
+  const port=fs.readFileSync(process.argv[2],'utf8').trim();
+  const base=`http://127.0.0.1:${port}`;
+  const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  try {
+    const page=await browser.newPage({viewport:{width:1440,height:1100}});
+    page.setDefaultTimeout(10000);
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    const requests=[];page.on('request',r=>{if(r.method()!=='GET')requests.push(new URL(r.url()).pathname);});
+    const change=async value=>{const response=await page.request.post(base+'/fixture/source/'+value,{headers:{'X-Workbench':'1'},data:{}});assert.equal(response.status(),200);};
+    const open=async()=>{await page.locator('[data-framework-entry]').click();await page.locator('#framework-search').waitFor();};
+    const lookup=async source=>{await page.locator('#framework-search input').fill(source);await page.locator('#framework-search button').click();await page.locator('[data-framework-item="0"]').waitFor();};
+    const choose=async()=>{await page.locator('[data-framework-item="0"]').click();await page.locator('#framework-save-form').waitFor();};
+    await page.goto(base);
+    await change('fresh');
+    const product=(await (await page.request.get(base+'/api/products')).json())[0];
+    const before=(await (await page.request.get(base+'/api/integrations/framework-links?material_product_id='+product.id)).json()).total;
+    await page.locator('[data-select="fixture-asset"]').check();
+    await open();
+    await lookup('recProduct23');
+    assert.match(await page.locator('#framework-catalog').innerText(),/共 21 套/);
+    await page.locator('[data-catalog-page="20"]').click();
+    await page.waitForFunction(()=>document.querySelector('#framework-catalog').textContent.includes('recFramework20'));
+    assert.equal(await page.locator('[data-framework-item]').count(),1);
+    await choose();
+    assert.match(await page.locator('#framework-preview').innerText(),/参考时码未经核准/);
+    await page.locator('[name=evidence]').fill('Synthetic UI test: explicit source 23 identity');
+    await page.locator('[name=confirmed]').check();
+    await page.locator('#framework-save-form button').click();
+    await page.waitForFunction(()=>document.querySelector('#framework-preview').textContent.includes('关联与版本已保存'));
+    await page.locator('[data-saved-id]').first().click();
+    await page.locator('#framework-recheck').waitFor();
+    const savedId=await page.locator('[data-saved-id]').first().getAttribute('data-saved-id');
+    await page.screenshot({path:path.join(process.argv[3],'framework-links-desktop.png'),fullPage:true});
+    await change('offline');
+    await page.locator('#framework-recheck').click();
+    await page.waitForFunction(()=>document.querySelector('#framework-check-result').textContent.includes('复核失败'));
+    await page.locator('[data-framework-close]').click();
+    assert.equal(await page.locator('[data-select="fixture-asset"]').isChecked(),true);
+    await page.locator('[data-preview="fixture-asset"]').first().click();
+    await page.locator('#dialog video').waitFor();
+    assert.equal(await page.locator('#dialog video').count(),1);
+    await page.locator('#dialog [data-action=close]').click();
+    console.log('PASS: initial save, offline recheck, retained selection and video preview');
+    await page.reload();await open();
+    await page.locator('[data-saved-id]').first().waitFor();
+    assert.equal(await page.locator('[data-saved-id]').first().getAttribute('data-saved-id'),savedId);
+    await lookupOffline();
+    console.log('PASS: reload and offline catalog');
+    async function lookupOffline(){
+      await page.locator('#framework-search input').fill('recProduct23');await page.locator('#framework-search button').click();
+      await page.waitForFunction(()=>document.querySelector('#framework-error').textContent.includes('不可达'));
+      assert.equal(await page.locator('[data-framework-item]').count(),0);
+    }
+    await change('changed');
+    await page.locator('[data-saved-id]').first().click();await page.locator('#framework-recheck').waitFor();await page.locator('#framework-recheck').click();
+    await page.waitForFunction(()=>document.querySelector('#framework-check-result').textContent.includes('版本不匹配'));
+    console.log('PASS: fixed revision conflict');
+    await change('stale');await lookup('recProduct23');await choose();
+    assert.equal(await page.locator('#framework-save-form button').isDisabled(),true);
+    console.log('PASS: stale source disables saving');
+    await change('fresh');await lookup('recProduct24');await choose();
+    await page.locator('[name=evidence]').fill('Synthetic source 24 kept distinct');await page.locator('[name=confirmed]').check();
+    await page.locator('#framework-save-form button').click();
+    await page.waitForFunction(count=>document.querySelectorAll('[data-saved-id]').length===count,before+2);
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('[data-saved-id]').first().click();await page.locator('#framework-recheck').waitFor();
+    await page.screenshot({path:path.join(process.argv[3],'framework-links-mobile.png'),fullPage:true});
+    assert.equal(await page.locator('#framework-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+    assert.deepEqual(errors,[]);
+    assert.ok(requests.every(url=>url.startsWith('/fixture/')||url.startsWith('/api/integrations/framework')),'No review, job or publish mutations');
+    console.log('PASS: catalog pagination, explicit save, reload persistence, source IDs, offline and version conflict, stale block, selection preservation, preview, desktop/mobile layout; no page errors or business mutations.');
+  } finally {await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

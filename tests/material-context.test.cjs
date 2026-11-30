@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+(async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../web/material-context.js'),'utf8');
+ const m=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+ const d={clip_start:3,clip_end:5,context_start:1,context_end:7};
+ assert.deepEqual(m.cutWindow(d,6,3.1),[3,3.7]);
+ assert.deepEqual(m.cutWindow(d,6,4.8),[4.2,5]);
+ assert.throws(()=>m.cutWindow(d,6,2.9),/跳变/);
+ assert.throws(()=>m.cutWindow(d,6,NaN),/跳变/);
+ assert.throws(()=>m.cutWindow(d,6,5),/跳变/);
+ assert.deepEqual(m.playbackWindow(d,6,'context'),[1,6]);
+ assert.deepEqual(m.playbackWindow(d,6,'clip'),[3,5]);
+ assert.deepEqual(m.playbackWindow({...d,clip_start:0,context_start:0},6,'context'),[0,6]);
+ assert.throws(()=>m.playbackWindow(d,4,'clip'),/原片时长/);
+ assert.throws(()=>m.playbackWindow(d,NaN,'context'),/原片时长/);
+ assert.throws(()=>m.playbackWindow({...d,clip_end:Infinity},9,'clip'));
+ assert.throws(()=>m.playbackWindow({...d,context_start:-1},9,'context'));
+ assert.equal(m.frameScope(2,d),'片段之前');assert.equal(m.frameScope(3,d),'当前片段');assert.equal(m.frameScope(5,d),'片段之后');
+ const v={currentTime:6.58,seeking:false,paused:false,pause(){this.paused=true;}};
+ assert.equal(m.stopAtBoundary(v,[3.7,6.4]),true);assert.equal(v.currentTime,6.4);assert.equal(v.paused,true);
+ v.currentTime=4;v.paused=false;assert.equal(m.stopAtBoundary(v,[3.7,6.4]),false);assert.equal(v.paused,false);
+ console.log('PASS: source boundaries, no fabricated pre-context, duration mismatch, invalid times, frame membership');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,130 @@
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from workbench import settings as settings_module
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_audit():
+    path = ROOT / "scripts" / "public_repo_audit.py"
+    spec = importlib.util.spec_from_file_location("public_repo_audit_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def base_settings(tmp_path):
+    value = {
+        "host": "127.0.0.1",
+        "port": 8767,
+        "local_no_auth": True,
+        "secure_cookie": False,
+        "allowed_hosts": ["127.0.0.1", "localhost"],
+        "source_roots": [],
+        "engine": "C:/local-engine",
+        "backup_destination": "",
+    }
+    (tmp_path / "settings.json").write_text(json.dumps(value), encoding="utf-8")
+
+
+def test_production_settings_can_be_supplied_by_environment(tmp_path, monkeypatch):
+    base_settings(tmp_path)
+    monkeypatch.setattr(settings_module, "ROOT", tmp_path)
+    monkeypatch.setenv("MATERIAL_HOST", "0.0.0.0")
+    monkeypatch.setenv("MATERIAL_PORT", "9443")
+    monkeypatch.setenv("MATERIAL_LOCAL_NO_AUTH", "0")
+    monkeypatch.setenv("MATERIAL_SECURE_COOKIE", "1")
+    monkeypatch.setenv("MATERIAL_ALLOWED_HOSTS", "media.example.com,127.0.0.1")
+    monkeypatch.setenv("MATERIAL_ENGINE", "D:/jingcang-engine")
+    monkeypatch.setenv("MATERIAL_SOURCE_ROOTS", "D:/media;E:/shared-media")
+    monkeypatch.setenv("MATERIAL_BACKUP_DESTINATION", "D:/jingcang-backups")
+    monkeypatch.setenv("MATERIAL_DATA", str(tmp_path / "runtime-data"))
+
+    value = settings_module.settings()
+
+    assert value["host"] == "0.0.0.0"
+    assert value["port"] == 9443
+    assert value["local_no_auth"] is False
+    assert value["secure_cookie"] is True
+    assert value["allowed_hosts"] == ["media.example.com", "127.0.0.1"]
+    assert value["source_roots"] == ["D:/media", "E:/shared-media"]
+    assert value["engine"] == Path("D:/jingcang-engine").resolve()
+    assert value["backup_destination"] == "D:/jingcang-backups"
+    assert value["data"] == (tmp_path / "runtime-data").resolve()
+
+
+def test_invalid_boolean_environment_value_is_rejected(tmp_path, monkeypatch):
+    base_settings(tmp_path)
+    monkeypatch.setattr(settings_module, "ROOT", tmp_path)
+    monkeypatch.setenv("MATERIAL_SECURE_COOKIE", "sometimes")
+
+    with pytest.raises(ValueError, match="MATERIAL_SECURE_COOKIE"):
+        settings_module.settings()
+
+
+def test_framework_tools_follow_deployment_environment(tmp_path):
+    engine = tmp_path / "engine"
+    node = tmp_path / "node.exe"
+    legacy = tmp_path / "legacy"
+    environment = dict(
+        os.environ,
+        MATERIAL_ENGINE=str(engine),
+        MATERIAL_NODE=str(node),
+        MATERIAL_LEGACY_FRAMEWORK=str(legacy),
+    )
+    command = (
+        "from workbench import framework_intake as i; "
+        "import json; print(json.dumps([str(i.FFMPEG),str(i.NODE),str(i.LEGACY)]))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", command],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert json.loads(result.stdout) == [
+        str((engine / "tools/ffmpeg/bin/ffmpeg.exe").resolve()),
+        str(node.resolve()),
+        str(legacy.resolve()),
+    ]
+
+
+def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):
+    audit = load_audit()
+    (tmp_path / "unsafe.py").write_text(
+        'TOKEN = "' + "ghp_" + '1234567890abcdefghijklmnopqrstuv"', encoding="utf-8"
+    )
+    issues = audit.audit_paths(
+        tmp_path,
+        [
+            "workbench/api.py",
+            "AGENTS.md",
+            "settings.json",
+            "data/library.db",
+            "workbench/old.py.bak",
+            "assets/models/isnet-general-use.onnx",
+            "docs/internal-report.md",
+            "unsafe.py",
+        ],
+    )
+
+    assert {(issue.path, issue.kind) for issue in issues} == {
+        ("AGENTS.md", "private_path"),
+        ("settings.json", "private_path"),
+        ("data/library.db", "private_path"),
+        ("workbench/old.py.bak", "private_path"),
+        ("assets/models/isnet-general-use.onnx", "private_path"),
+        ("docs/internal-report.md", "private_path"),
+        ("unsafe.py", "secret"),
+    }

@@ -1,0 +1,12 @@
+#framework-dialog{--framework-gap:var(--gap);--framework-label-width:140px;--framework-header-space:80px;width:min(1100px,94vw)}
+#framework-dialog .dialog-head{position:sticky;top:0;background:var(--bg);z-index:1;padding-block:var(--space)}
+#framework-dialog .framework-stack{display:grid;gap:var(--framework-gap)}
+#framework-dialog .framework-stack .panel{margin:0}
+#framework-dialog .framework-meta{display:grid;grid-template-columns:var(--framework-label-width) minmax(0,1fr);gap:var(--space);overflow-wrap:anywhere;line-height:1.8}
+#framework-dialog .framework-meta dt{color:var(--muted)}
+#framework-dialog .framework-meta dd{margin:0 0 var(--space)}
+#framework-preview,#framework-saved-detail{scroll-margin-top:var(--framework-header-space)}
+#framework-dialog .framework-error{white-space:pre-wrap}
+#framework-dialog summary{cursor:pointer;line-height:1.8}
+#framework-dialog button{min-height:44px}
+@media(max-width:760px){#framework-dialog .framework-meta{grid-template-columns:1fr}}

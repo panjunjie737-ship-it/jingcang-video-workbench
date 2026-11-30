@@ -1,0 +1,8 @@
+.audio-import-rows { margin-top:16px; max-height:600px; overflow:auto; }
+.audio-import-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,.65fr); gap:20px; padding:16px 0; border-bottom:1px solid #dfe4dd; }
+.audio-import-row p { overflow-wrap:anywhere; margin:8px 0; }
+.audio-import-row input,.audio-import-row audio { width:100%; max-width:100%; }
+.audio-import-row small { display:block; overflow-wrap:anywhere; }
+.audio-fit-rows article { display:flex; flex-wrap:wrap; gap:8px 24px; padding:12px 0; border-bottom:1px solid #dfe4dd; }
+.audio-fit-rows p { width:100%; margin:0; }
+@media(max-width:700px){.audio-import-row{grid-template-columns:minmax(0,1fr);gap:10px}.audio-import-row input{font-size:12px}}

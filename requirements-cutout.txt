@@ -1,0 +1,4 @@
+# Local-only product alpha segmentation. Model is provisioned separately.
+Pillow==12.3.0
+numpy==2.3.5
+onnxruntime==1.31.0

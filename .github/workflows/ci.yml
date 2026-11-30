@@ -1,0 +1,39 @@
+name: public-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install core dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Audit public repository
+        run: python scripts/public_repo_audit.py
+      - name: Run core tests
+        run: python -m pytest -q tests/test_public_deployment.py tests/test_workbench.py tests/test_framework_intake_failures.py
+      - name: Build source archive
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          git archive --format=zip --output "dist/jingcang-${{ github.sha }}.zip" HEAD
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: jingcang-${{ github.sha }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 30

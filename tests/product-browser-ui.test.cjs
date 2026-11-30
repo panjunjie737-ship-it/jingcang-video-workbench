@@ -1,0 +1,82 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {createRequire}=require('node:module');
+const runtimeRequire=createRequire(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/package.json'));
+const {chromium}=runtimeRequire('playwright');
+(async()=>{
+  const fixture=JSON.parse(fs.readFileSync('browser-ui-port.json','utf8'));
+  const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:1000}});
+    page.setDefaultTimeout(15000);
+    const errors=[],writes=[],assetQueries=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/api/**',route=>{
+      if(route.request().method()!=='GET'){writes.push(route.request().url());return route.abort();}
+      if(new URL(route.request().url()).pathname==='/api/assets')assetQueries.push(new URL(route.request().url()).searchParams.get('product_id'));
+      return route.continue();
+    });
+    await page.goto(`http://127.0.0.1:${fixture.port}/`,{waitUntil:'domcontentloaded'});
+    await page.locator('.product-card').first().waitFor();
+    assert.equal(await page.locator('.product-card').count(),2);
+    assert.match(await page.locator('.product-card').nth(0).innerText(),/第23行/);
+    assert.match(await page.locator('.product-card').nth(1).innerText(),/第24行/);
+    await page.screenshot({path:'product-browser-isolated-desktop.png'});
+    await page.locator('.product-card').first().click();
+    await page.getByRole('button',{name:'查看框架与分镜 →',exact:true}).click();
+    await page.locator('.requirement').waitFor();
+    assert.match(await page.locator('.requirement').innerText(),/测试中文/);
+    await page.getByRole('button',{name:'查看这一段的同产品素材 →',exact:true}).click();
+    await page.locator('[data-browser-preview]').first().waitFor();
+    assert.equal(await page.locator('.asset-card').count(),100);
+    assert.match(await page.locator('.pagination').innerText(),/1 \/ 3/);
+    await page.locator('[data-browser-preview]').first().click();
+    await page.waitForFunction(()=>{const v=document.querySelector('dialog video');return v?.readyState>=2 && v.currentTime>0;});
+    assert.equal(await page.locator('dialog video').evaluate(v=>Math.round(v.duration)),3);
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.locator('#browser-assets-next').click();
+    await page.waitForFunction(()=>document.querySelector('.pagination')?.textContent.includes('2 / 3'));
+    await page.locator('#browser-assets-next').click();
+    await page.waitForFunction(()=>document.querySelectorAll('.asset-card').length===5);
+    assert.ok(assetQueries.every(id=>id===fixture.material));
+    await page.getByRole('button',{name:'返回框架与分镜',exact:true}).click();
+    await page.locator('.requirement').waitFor();
+    await page.setViewportSize({width:390,height:844});
+    await page.screenshot({path:'product-browser-isolated-mobile.png',fullPage:true});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.getByRole('button',{name:'全部产品',exact:true}).click();
+    await page.locator('.product-card').nth(1).click();
+    await page.getByRole('heading',{name:'这个产品还没有框架',exact:true}).waitFor();
+    await page.getByRole('button',{name:'先查看同产品素材',exact:true}).click();
+    await page.getByRole('heading',{name:'尚未确认同产品素材库',exact:true}).waitFor();
+    assert.equal(await page.locator('.asset-card').count(),0);
+    // Existing review selections survive visiting the new browsing workspace.
+    await page.setViewportSize({width:1440,height:1000});
+    await page.locator('[data-nav="library"]').click();
+    await page.locator('[data-select]').first().check();
+    const selected=await page.locator('[data-select]').first().getAttribute('data-select');
+    await page.locator('[data-nav="products"]').click();
+    await page.locator('.product-card').first().waitFor();
+    await page.locator('#browser-filter input').fill('不存在');
+    await page.locator('#browser-filter button[type="submit"]').click();
+    assert.equal(await page.locator('.product-card').count(),0);
+    await page.locator('[data-nav="library"]').click();
+    assert.equal(await page.locator(`[data-select="${selected}"]`).isChecked(),true);
+    await page.locator('[data-nav="products"]').click();
+    await page.locator('#browser-filter').waitFor();
+    assert.equal(await page.locator('#browser-filter input').inputValue(),'不存在');
+    await page.locator('#browser-clear').click();
+    await page.locator('.product-card').first().waitFor();
+    // A source outage still leaves local material browsing available.
+    await page.route('**/api/browser/products?*',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({detail:'合成离线'})}));
+    await page.locator('[data-nav="products"]').click();
+    await page.getByRole('alert').waitFor();
+    await page.locator('.local-product-list button').click();
+    await page.locator('.asset-card').waitFor();
+    assert.equal(await page.locator('.asset-card').count(),1);
+    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+    const report={passed:true,synthetic:true,video_played:true,pages:[100,100,5],same_name_separate:true,unmapped_empty:true,selection_preserved:true,filter_preserved:true,offline_local_preview:true,mobile_no_overflow:true,page_errors:errors,attempted_writes:writes};
+    fs.writeFileSync('product-browser-ui-result.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

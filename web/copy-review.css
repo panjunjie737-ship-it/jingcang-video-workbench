@@ -1,0 +1,32 @@
+.copy-reading{--reference-width:250px;--reference-top:16px;--reference-video-height:330px;--reference-gap:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--reference-gap);align-items:start}
+.copy-reading.with-reference{grid-template-columns:var(--reference-width) minmax(0,1fr)}
+.copy-reading .copy-table-scroll{margin:0;min-width:0}
+#copy-reference-slot{position:sticky;top:var(--reference-top);min-width:0}
+#copy-reference-slot[hidden]{display:none}
+.copy-reference-panel{padding:var(--space);margin:0}
+.copy-reference-panel header{display:flex;align-items:center;justify-content:space-between;gap:var(--space)}
+.copy-reference-panel video{width:100%;height:var(--reference-video-height);object-fit:contain;display:block;background:var(--sidebar);border-radius:var(--radius);margin-block:var(--space)}
+.copy-reference-caption{display:grid;gap:var(--space);font-size:13px;line-height:1.6;max-height:32vh;overflow:auto}
+.copy-reference-caption small{color:var(--muted)}
+.copy-active-line td{background:var(--accent-soft)}
+.copy-active-line .copy-edit{background:var(--surface)}
+.copy-reading [data-copy-line]{scroll-margin-top:var(--reference-top)}
+.copy-export{display:flex;gap:var(--gap);align-items:end;flex-wrap:wrap;margin-bottom:var(--gap)}
+.copy-export>div{flex:1;min-width:240px;line-height:1.7}.copy-export p{font-size:13px}
+.copy-export label{display:grid;gap:var(--space);font-size:13px}
+.copy-export select,.copy-export button,.copy-speakers select,.copy-reference-panel button{min-height:44px}
+.copy-stages button{color:inherit;background:transparent;border:0;padding:0;font-weight:inherit;min-height:44px}
+.copy-footer{margin-top:var(--gap)}
+@media(max-width:1450px){
+  .copy-reading.with-reference{grid-template-columns:minmax(0,1fr);--reference-video-height:230px;--reference-top:0px;--compact-video-width:150px}
+  .copy-reading.with-reference #copy-reference-slot{z-index:4;background:var(--surface)}
+  .copy-reading.with-reference .copy-reference-panel{display:grid;grid-template-columns:var(--compact-video-width) minmax(0,1fr);column-gap:var(--reference-gap)}
+  .copy-reading.with-reference .copy-reference-panel header{grid-column:1/-1}
+  .copy-reading.with-reference .copy-reference-caption{align-self:center;max-height:var(--reference-video-height)}
+  .copy-reading.with-reference [data-copy-line]{scroll-margin-top:calc(var(--reference-video-height) + 80px)}
+}
+@media(max-width:760px){
+  .copy-reading.with-reference{--reference-video-height:180px;--compact-video-width:112px}
+  .copy-export label{flex:1;min-width:130px}.copy-export select{width:100%;min-width:0;max-width:100%}
+  .copy-export>div{min-width:0;flex-basis:100%}.copy-export button{width:100%}
+}

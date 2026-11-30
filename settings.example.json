@@ -1,0 +1,12 @@
+{
+  "allowed_hosts": ["127.0.0.1", "localhost"],
+  "backup_destination": "",
+  "engine": "C:\\jingcang-engine",
+  "host": "127.0.0.1",
+  "local_no_auth": true,
+  "max_sources_per_job": 100,
+  "metadata_backup_hours": 24,
+  "port": 8767,
+  "secure_cookie": false,
+  "source_roots": ["D:\\media"]
+}
