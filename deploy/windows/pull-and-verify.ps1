@@ -89,8 +89,10 @@ try {
   }
 
   $previousEngine = $env:MATERIAL_ENGINE
+  $previousDeploymentPython = $env:JINGCANG_DEPLOYMENT_PYTHON
   try {
     $env:MATERIAL_ENGINE = $validationRoot
+    $env:JINGCANG_DEPLOYMENT_PYTHON = $Python
     Push-Location -LiteralPath $validationRoot
     & $Python scripts\public_repo_audit.py
     if ($LASTEXITCODE -ne 0) { throw 'Public repository audit failed before activation.' }
@@ -100,6 +102,7 @@ try {
   finally {
     Pop-Location
     $env:MATERIAL_ENGINE = $previousEngine
+    $env:JINGCANG_DEPLOYMENT_PYTHON = $previousDeploymentPython
   }
 
   Set-Location -LiteralPath $RepositoryRoot
