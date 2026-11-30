@@ -100,6 +100,15 @@ def test_framework_tools_follow_deployment_environment(tmp_path):
     ]
 
 
+def test_public_ci_creates_runtime_settings_before_importing_workbench():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    configure = workflow.index("Configure CI settings")
+    tests = workflow.index("Run core tests")
+    assert configure < tests
+    assert "Copy-Item settings.example.json settings.json" in workflow
+
+
 def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):
     audit = load_audit()
     (tmp_path / "unsafe.py").write_text(
