@@ -189,6 +189,62 @@ def test_windows_updater_validates_target_before_activation():
     assert "RestartLocal" in updater
 
 
+def test_windows_central_server_installer_produces_safe_lan_plan():
+    powershell = shutil.which("powershell.exe") or shutil.which("pwsh")
+    if not powershell:
+        pytest.skip("PowerShell is required for the Windows deployment contract")
+
+    installer = ROOT / "deploy" / "windows" / "install-central-server.ps1"
+    assert installer.is_file()
+    assert (ROOT / "部署中央服务器.cmd").is_file()
+
+    result = subprocess.run(
+        [
+            powershell,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(installer),
+            "-RepositoryRoot",
+            str(ROOT),
+            "-Python",
+            powershell,
+            "-LanAddress",
+            "192.168.5.10",
+            "-DryRun",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    plan = json.loads(result.stdout)
+
+    assert plan["task_name"] == "Jingcang Central Server"
+    assert plan["listen_address"] == "0.0.0.0"
+    assert plan["access_url"] == "http://192.168.5.10:8767/"
+    assert plan["local_no_auth"] is False
+    assert plan["secure_cookie"] is False
+    assert plan["requires_existing_admin"] is True
+    assert "start-central.ps1" in plan["command"]
+
+
+def test_central_launcher_requires_auth_and_uses_configured_network_binding():
+    launcher = (ROOT / "deploy" / "windows" / "start-central.ps1").read_text(
+        encoding="utf-8"
+    )
+    start = (ROOT / "start.ps1").read_text(encoding="utf-8")
+
+    assert "MATERIAL_LOCAL_NO_AUTH = '0'" in launcher
+    assert "MATERIAL_HOST = '0.0.0.0'" in launcher
+    assert "MATERIAL_ALLOWED_HOSTS" in launcher
+    assert "-NoBrowser" in launcher
+    assert "if ($env:MATERIAL_HOST) { $config.host = $env:MATERIAL_HOST }" in start
+    assert "$env:MATERIAL_LOCAL_NO_AUTH" in start
+    assert "--host ' + $config.host" in start
+    assert "Authenticated server mode requires an administrator account" in start
+
+
 def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):
     audit = load_audit()
     (tmp_path / "unsafe.py").write_text(
