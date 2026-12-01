@@ -61,10 +61,22 @@ $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 0)
 $task = New-ScheduledTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Start the authenticated Jingcang central workbench for trusted LAN users.'
 
-& $launcher -RepositoryRoot $RepositoryRoot -LanAddress $LanAddress -Port $Port -AllowedHosts $allowedHosts
-if ($LASTEXITCODE -ne 0) { throw 'Central server startup failed; automatic startup was not installed.' }
-
 Register-ScheduledTask -TaskName $TaskName -InputObject $task -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+$ready = $false
+$probeUrl = 'http://' + $LanAddress + ':' + $Port + '/api/bootstrap'
+for ($attempt = 0; $attempt -lt 120; $attempt++) {
+  try {
+    $response = Invoke-WebRequest -UseBasicParsing -Uri $probeUrl -TimeoutSec 2
+    if ($response.StatusCode -eq 200) { $ready = $true; break }
+  } catch {}
+  Start-Sleep -Milliseconds 500
+}
+if (-not $ready) {
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+  throw 'Central server startup failed; the automatic startup task was rolled back.'
+}
 
 $plan | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dataPath 'central-server-plan.json') -Encoding UTF8
 Write-Host ('Installed scheduled task: ' + $TaskName)

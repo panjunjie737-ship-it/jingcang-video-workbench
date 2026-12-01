@@ -238,11 +238,26 @@ def test_central_launcher_requires_auth_and_uses_configured_network_binding():
     assert "MATERIAL_LOCAL_NO_AUTH = '0'" in launcher
     assert "MATERIAL_HOST = '0.0.0.0'" in launcher
     assert "MATERIAL_ALLOWED_HOSTS" in launcher
-    assert "-NoBrowser" in launcher
+    assert "& $pythonPath -m uvicorn workbench.api:app --host 0.0.0.0" in launcher
+    assert "Start-Process -FilePath $pythonPath -ArgumentList '-m workbench.worker'" in launcher
+    assert "start.ps1" not in launcher
     assert "if ($env:MATERIAL_HOST) { $config.host = $env:MATERIAL_HOST }" in start
     assert "$env:MATERIAL_LOCAL_NO_AUTH" in start
     assert "--host ' + $config.host" in start
     assert "Authenticated server mode requires an administrator account" in start
+
+
+def test_central_installer_health_checks_task_and_rolls_back_failed_install():
+    installer = (ROOT / "deploy" / "windows" / "install-central-server.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    register = installer.index("Register-ScheduledTask")
+    launch = installer.index("Start-ScheduledTask")
+    verify = installer.index("/api/bootstrap")
+    assert register < launch < verify
+    assert "Unregister-ScheduledTask" in installer
+    assert "Stop-ScheduledTask" in installer
 
 
 def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):
