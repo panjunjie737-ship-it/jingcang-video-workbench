@@ -260,6 +260,13 @@ def test_central_installer_health_checks_task_and_rolls_back_failed_install():
     assert "Stop-ScheduledTask" in installer
 
 
+def test_browser_login_copy_describes_central_team_access():
+    browser_app = (ROOT / "web" / "browse-app.js").read_text(encoding="utf-8")
+
+    assert "账号访问 · 数据集中保存" in browser_app
+    assert "仅本机试运行 · 暂未向局域网或公网开放" not in browser_app
+
+
 def test_public_audit_rejects_private_files_and_real_tokens(tmp_path):
     audit = load_audit()
     (tmp_path / "unsafe.py").write_text(
