@@ -308,7 +308,7 @@ def ai(identifier,mode,payload):
     if mode in {'prepare','classify'} and not output.exists():
         # Recover only this exact input digest, after its full validator passes.
         # Manual text locks and conflicting speaker labels still fail closed.
-        for cached in sorted(directory.glob(key+'.output.invalid-*.json'),key=lambda p:p.stat().st_mtime,reverse=True):
+        for cached in _invalid_cache_paths(directory,key):
             try:
                 candidate=json.loads(cached.read_text(encoding='utf-8'))
                 if mode=='prepare':validate_prepared(candidate['data'],{'raw_rows':payload['raw_rows']},payload)
@@ -373,14 +373,26 @@ def _line_errors(mode,data,rows):
 def _quarantine(identifier,key):
     if not re.fullmatch(r'[A-Za-z0-9_-]+',key):return
     path=intake.folder(identifier)/'copy-ai'/(key+'.output.json')
-    if path.exists():path.replace(path.with_suffix('.invalid-'+uuid.uuid4().hex+'.json'))
+    if path.exists():
+        # Keep the quarantine filename shorter than the valid cache. The old
+        # UUID suffix crossed MAX_PATH in ordinary Windows pytest and user
+        # project directories before a single-row repair could run.
+        target=path.with_name(key+'.invalid-x.json')
+        try:path.replace(target)
+        except FileNotFoundError:pass
+
+
+def _invalid_cache_paths(directory,key):
+    """Read the short Windows-safe quarantine name and legacy archives."""
+    paths=list(directory.glob(key+'.invalid-*.json'))+list(directory.glob(key+'.output.invalid-*.json'))
+    return sorted(set(paths),key=lambda p:p.stat().st_mtime,reverse=True)
 
 
 def _line_seed(identifier,mode,payload,traces,rejected=None):
     """Read only exact-context caches, including older rejected full responses."""
     key=digest({'version':AI_CACHE_VERSION,'mode':mode,'payload':payload})
     directory=intake.folder(identifier)/'copy-ai';output=directory/(key+'.output.json')
-    candidates=([output] if output.exists() else [])+sorted(directory.glob(key+'.output.invalid-*.json'),key=lambda p:p.stat().st_mtime,reverse=True)
+    candidates=([output] if output.exists() else [])+_invalid_cache_paths(directory,key)
     best=None
     for path in candidates:
         try:
@@ -613,7 +625,7 @@ def execute(identifier,token):
         def cached_single(mode,payload,validator):
             key=digest({'version':AI_CACHE_VERSION,'mode':mode,'payload':payload})
             directory=intake.folder(identifier)/'copy-ai';output=directory/(key+'.output.json')
-            paths=([output] if output.exists() else [])+sorted(directory.glob(key+'.output.invalid-*.json'),key=lambda p:p.stat().st_mtime,reverse=True)
+            paths=([output] if output.exists() else [])+_invalid_cache_paths(directory,key)
             rejected=[]
             for path in paths:
                 try:
@@ -761,7 +773,7 @@ def execute(identifier,token):
                 except (service.DomainError,OSError):pass
         except Exception as error:
             if pending_cache and pending_cache.exists():
-                pending_cache.replace(pending_cache.with_suffix('.invalid-'+uuid.uuid4().hex+'.json'))
+                _quarantine(identifier,pending_cache.name.removesuffix('.output.json'))
             with intake.LOCK:
                 fresh=intake.read(identifier)
                 if fresh.get('copy_operation',{}).get('token')!=token:return
