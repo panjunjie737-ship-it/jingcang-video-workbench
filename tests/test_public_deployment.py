@@ -27,6 +27,7 @@ def base_settings(tmp_path):
         "host": "127.0.0.1",
         "port": 8767,
         "local_no_auth": True,
+        "trusted_lan_no_auth": False,
         "secure_cookie": False,
         "allowed_hosts": ["127.0.0.1", "localhost"],
         "source_roots": [],
@@ -42,6 +43,7 @@ def test_production_settings_can_be_supplied_by_environment(tmp_path, monkeypatc
     monkeypatch.setenv("MATERIAL_HOST", "0.0.0.0")
     monkeypatch.setenv("MATERIAL_PORT", "9443")
     monkeypatch.setenv("MATERIAL_LOCAL_NO_AUTH", "0")
+    monkeypatch.setenv("MATERIAL_TRUSTED_LAN_NO_AUTH", "1")
     monkeypatch.setenv("MATERIAL_SECURE_COOKIE", "1")
     monkeypatch.setenv("MATERIAL_ALLOWED_HOSTS", "media.example.com,127.0.0.1")
     monkeypatch.setenv("MATERIAL_ENGINE", "D:/jingcang-engine")
@@ -54,6 +56,7 @@ def test_production_settings_can_be_supplied_by_environment(tmp_path, monkeypatc
     assert value["host"] == "0.0.0.0"
     assert value["port"] == 9443
     assert value["local_no_auth"] is False
+    assert value["trusted_lan_no_auth"] is True
     assert value["secure_cookie"] is True
     assert value["allowed_hosts"] == ["media.example.com", "127.0.0.1"]
     assert value["source_roots"] == ["D:/media", "E:/shared-media"]
@@ -224,18 +227,20 @@ def test_windows_central_server_installer_produces_safe_lan_plan():
     assert plan["listen_address"] == "0.0.0.0"
     assert plan["access_url"] == "http://192.168.5.10:8767/"
     assert plan["local_no_auth"] is False
+    assert plan["trusted_lan_no_auth"] is True
     assert plan["secure_cookie"] is False
-    assert plan["requires_existing_admin"] is True
+    assert plan["requires_existing_admin"] is False
     assert "start-central.ps1" in plan["command"]
 
 
-def test_central_launcher_requires_auth_and_uses_configured_network_binding():
+def test_central_launcher_uses_trusted_lan_no_auth_and_configured_network_binding():
     launcher = (ROOT / "deploy" / "windows" / "start-central.ps1").read_text(
         encoding="utf-8"
     )
     start = (ROOT / "start.ps1").read_text(encoding="utf-8")
 
     assert "MATERIAL_LOCAL_NO_AUTH = '0'" in launcher
+    assert "MATERIAL_TRUSTED_LAN_NO_AUTH = '1'" in launcher
     assert "MATERIAL_HOST = '0.0.0.0'" in launcher
     assert "MATERIAL_ALLOWED_HOSTS" in launcher
     assert "& $pythonPath -m uvicorn workbench.api:app --host 0.0.0.0" in launcher
@@ -244,7 +249,7 @@ def test_central_launcher_requires_auth_and_uses_configured_network_binding():
     assert "if ($env:MATERIAL_HOST) { $config.host = $env:MATERIAL_HOST }" in start
     assert "$env:MATERIAL_LOCAL_NO_AUTH" in start
     assert "--host ' + $config.host" in start
-    assert "Authenticated server mode requires an administrator account" in start
+    assert "MATERIAL_TRUSTED_LAN_NO_AUTH" in start
 
 
 def test_central_installer_health_checks_task_and_rolls_back_failed_install():

@@ -1,4 +1,5 @@
 import json
+import ipaddress
 import base64
 import binascii
 import os
@@ -32,8 +33,15 @@ from .settings import ROOT, settings
 
 @asynccontextmanager
 async def lifespan(app):
-    if settings().get('local_no_auth') and settings().get('host') != '127.0.0.1':
+    config = settings()
+    if config.get('local_no_auth') and config.get('trusted_lan_no_auth'):
+        raise RuntimeError('本机免登录与受信任局域网免登录不能同时启用')
+    if config.get('local_no_auth') and config.get('host') != '127.0.0.1':
         raise RuntimeError('免登录模式只允许本机127.0.0.1监听')
+    if config.get('trusted_lan_no_auth') and config.get('host') not in {'0.0.0.0', '::'}:
+        raise RuntimeError('受信任局域网免登录必须使用网络监听地址')
+    if config.get('trusted_lan_no_auth') and '*' in config.get('allowed_hosts', []):
+        raise RuntimeError('受信任局域网免登录禁止通配主机名')
     db.init()
     candidate_adoption.recover()
     candidate_batch.recover()
@@ -75,6 +83,11 @@ async def boundary(request,call_next):
         or any(header in request.headers for header in ('forwarded','x-forwarded-for','x-forwarded-host'))
     ):
         return JSONResponse({'detail':'免登录模式仅限本机直接访问，不允许网络转发'},status_code=403)
+    if settings().get('trusted_lan_no_auth') and (
+        not _trusted_lan_client(request)
+        or any(header in request.headers for header in ('forwarded','x-forwarded-for','x-forwarded-host'))
+    ):
+        return JSONResponse({'detail':'免登录入口仅限受信任局域网直接访问，不允许公网或网络转发'},status_code=403)
     if request.method not in {'GET','HEAD','OPTIONS'}:
         origin = request.headers.get('origin')
         if request.headers.get('x-workbench') != '1' or (origin and urlsplit(origin).netloc != request.headers.get('host')):
@@ -90,6 +103,21 @@ async def boundary(request,call_next):
     return response
 
 
+_TRUSTED_LAN_NETWORKS = tuple(
+    ipaddress.ip_network(value) for value in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')
+)
+
+
+def _trusted_lan_client(request):
+    if not request.client:
+        return False
+    try:
+        address = ipaddress.ip_address(request.client.host.split('%', 1)[0])
+    except ValueError:
+        return False
+    return address.is_loopback or any(address in network for network in _TRUSTED_LAN_NETWORKS)
+
+
 def current_user(request:Request):
     bearer = request.headers.get('authorization','')
     if bearer.startswith('Bearer ') and db.rows('SELECT name FROM api_tokens WHERE token=?',(digest(bearer[7:]),)):
@@ -100,6 +128,10 @@ def current_user(request:Request):
         if not request.client or request.client.host not in {'127.0.0.1','::1'}:
             raise service.DomainError('免登录模式仅限本机',403)
         return {'id':'local-operator','name':'本机工作空间','role':'admin','local_no_auth':True}
+    if settings().get('trusted_lan_no_auth'):
+        if not _trusted_lan_client(request):
+            raise service.DomainError('免登录入口仅限受信任局域网',403)
+        return {'id':'lan-operator','name':'局域网工作空间','role':'admin','local_no_auth':True}
     token = request.cookies.get('workbench_session','')
     records = db.rows('''SELECT u.id,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user_id
         WHERE s.token=? AND s.expires>? AND u.active=1''',(digest(token),time.time()))
@@ -127,7 +159,7 @@ class Credentials(BaseModel):
 
 @app.get('/api/bootstrap')
 def bootstrap():
-    local = bool(settings().get('local_no_auth'))
+    local = bool(settings().get('local_no_auth') or settings().get('trusted_lan_no_auth'))
     return {'setup_required':not local and not bool(db.rows('SELECT id FROM users LIMIT 1')),'local_no_auth':local}
 
 

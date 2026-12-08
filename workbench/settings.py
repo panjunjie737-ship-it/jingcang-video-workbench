@@ -32,6 +32,9 @@ def settings():
     config["local_no_auth"] = _boolean(
         "MATERIAL_LOCAL_NO_AUTH", config.get("local_no_auth", True)
     )
+    config["trusted_lan_no_auth"] = _boolean(
+        "MATERIAL_TRUSTED_LAN_NO_AUTH", config.get("trusted_lan_no_auth", False)
+    )
     config["secure_cookie"] = _boolean(
         "MATERIAL_SECURE_COOKIE", config.get("secure_cookie", False)
     )

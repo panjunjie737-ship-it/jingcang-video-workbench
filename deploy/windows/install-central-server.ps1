@@ -38,8 +38,9 @@ $plan = [ordered]@{
   access_url = 'http://' + $LanAddress + ':' + $Port + '/'
   allowed_hosts = $allowedHosts -split ','
   local_no_auth = $false
+  trusted_lan_no_auth = $true
   secure_cookie = $false
-  requires_existing_admin = $true
+  requires_existing_admin = $false
   command = 'powershell.exe ' + $arguments
 }
 if ($DryRun) { $plan | ConvertTo-Json -Compress; exit 0 }
@@ -49,18 +50,13 @@ $databasePath = Join-Path $dataPath 'catalog.sqlite3'
 if (-not (Test-Path -LiteralPath $databasePath -PathType Leaf)) {
   throw 'The workbench database is missing. Start the local workbench before enabling team access.'
 }
-$adminCount = & $Python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('select count(*) from users where role=? and active=1',('admin',)).fetchone()[0])" $databasePath
-if ($LASTEXITCODE -ne 0 -or [int]$adminCount -lt 1) {
-  throw 'No administrator exists. Create the first administrator from http://127.0.0.1:8767 before enabling team access.'
-}
-
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $RepositoryRoot
 $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $identity
 $watchdogTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType S4U -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-$task = New-ScheduledTask -Action $action -Trigger @($logonTrigger, $watchdogTrigger) -Principal $principal -Settings $settings -Description 'Start the authenticated Jingcang central workbench for trusted LAN users.'
+$task = New-ScheduledTask -Action $action -Trigger @($logonTrigger, $watchdogTrigger) -Principal $principal -Settings $settings -Description 'Start the passwordless Jingcang workbench for trusted private-LAN users.'
 
 Register-ScheduledTask -TaskName $TaskName -InputObject $task -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName

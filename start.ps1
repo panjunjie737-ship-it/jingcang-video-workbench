@@ -8,6 +8,13 @@ if ($env:MATERIAL_PORT) { $config.port = [int]$env:MATERIAL_PORT }
 if ($null -ne $env:MATERIAL_LOCAL_NO_AUTH -and $env:MATERIAL_LOCAL_NO_AUTH -ne '') {
   $config.local_no_auth = $env:MATERIAL_LOCAL_NO_AUTH.Trim().ToLowerInvariant() -in @('1', 'true', 'yes', 'on')
 }
+if ($null -ne $env:MATERIAL_TRUSTED_LAN_NO_AUTH -and $env:MATERIAL_TRUSTED_LAN_NO_AUTH -ne '') {
+  $config.trusted_lan_no_auth = $env:MATERIAL_TRUSTED_LAN_NO_AUTH.Trim().ToLowerInvariant() -in @('1', 'true', 'yes', 'on')
+}
+if ($null -eq $config.trusted_lan_no_auth) { $config | Add-Member -NotePropertyName trusted_lan_no_auth -NotePropertyValue $false }
+if ($config.local_no_auth -and $config.trusted_lan_no_auth) {
+  throw 'Local and trusted-LAN passwordless modes cannot both be enabled.'
+}
 if ($config.host -ne '127.0.0.1' -and $config.local_no_auth) {
   throw 'Network binding is blocked while local_no_auth is enabled.'
 }
@@ -18,7 +25,7 @@ if ($translationStarter -and (Test-Path -LiteralPath $translationStarter -PathTy
 $pythonPath = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 $runtimeData = Join-Path $PSScriptRoot 'data'
 New-Item -ItemType Directory -Path $runtimeData -Force | Out-Null
-if ($config.host -ne '127.0.0.1' -and -not $config.local_no_auth) {
+if ($config.host -ne '127.0.0.1' -and -not $config.local_no_auth -and -not $config.trusted_lan_no_auth) {
   $adminCount = & $pythonPath -c "from workbench import db; db.init(); print(len(db.rows('SELECT id FROM users WHERE role=? AND active=1',('admin',))))"
   if ($LASTEXITCODE -ne 0 -or [int]$adminCount -lt 1) {
     throw 'Authenticated server mode requires an administrator account. Run the local administrator setup first.'
@@ -47,6 +54,8 @@ if (-not $ready) { throw 'Workbench failed to start. Check data/server.err.log a
 Write-Host ('Workbench ready: ' + $url)
 if ($config.local_no_auth) {
   Write-Host 'Local mode: no account or password required. Do not expose this server to the network.'
+} elseif ($config.trusted_lan_no_auth) {
+  Write-Host 'Trusted LAN mode: no account or password required; private-network clients only.'
 } else {
   Write-Host 'Authenticated mode: sign in with an administrator or team account.'
 }

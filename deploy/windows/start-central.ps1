@@ -15,6 +15,7 @@ if (-not $AllowedHosts) {
 $env:MATERIAL_HOST = '0.0.0.0'
 $env:MATERIAL_PORT = [string]$Port
 $env:MATERIAL_LOCAL_NO_AUTH = '0'
+$env:MATERIAL_TRUSTED_LAN_NO_AUTH = '1'
 $env:MATERIAL_SECURE_COOKIE = '0'
 $env:MATERIAL_ALLOWED_HOSTS = $AllowedHosts
 
@@ -23,11 +24,6 @@ if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
   throw 'The workbench Python environment is missing.'
 }
 Set-Location -LiteralPath $RepositoryRoot
-$adminCount = & $pythonPath -c "from workbench import db; db.init(); print(len(db.rows('SELECT id FROM users WHERE role=? AND active=1',('admin',))))"
-if ($LASTEXITCODE -ne 0 -or [int]$adminCount -lt 1) {
-  throw 'Authenticated server mode requires an administrator account.'
-}
-
 $runtimeData = Join-Path $RepositoryRoot 'data'
 New-Item -ItemType Directory -Path $runtimeData -Force | Out-Null
 $workerRunning = Get-CimInstance Win32_Process | Where-Object {

@@ -4,6 +4,7 @@
   "engine": "C:\\jingcang-engine",
   "host": "127.0.0.1",
   "local_no_auth": true,
+  "trusted_lan_no_auth": false,
   "max_sources_per_job": 100,
   "metadata_backup_hours": 24,
   "port": 8767,
