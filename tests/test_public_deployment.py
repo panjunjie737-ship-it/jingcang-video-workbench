@@ -260,6 +260,18 @@ def test_central_installer_health_checks_task_and_rolls_back_failed_install():
     assert "Stop-ScheduledTask" in installer
 
 
+def test_central_installer_recovers_when_the_server_process_exits():
+    installer = (ROOT / "deploy" / "windows" / "install-central-server.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert "New-ScheduledTaskTrigger -AtLogOn" in installer
+    assert "New-ScheduledTaskTrigger -Once" in installer
+    assert "-RepetitionInterval (New-TimeSpan -Minutes 5)" in installer
+    assert "-RestartCount 3" in installer
+    assert "-RestartInterval (New-TimeSpan -Minutes 1)" in installer
+
+
 def test_browser_login_copy_describes_central_team_access():
     browser_app = (ROOT / "web" / "browse-app.js").read_text(encoding="utf-8")
 
