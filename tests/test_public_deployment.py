@@ -270,6 +270,9 @@ def test_central_installer_recovers_when_the_server_process_exits():
     assert "-RepetitionInterval (New-TimeSpan -Minutes 5)" in installer
     assert "-RestartCount 3" in installer
     assert "-RestartInterval (New-TimeSpan -Minutes 1)" in installer
+    assert "-LogonType S4U" in installer
+    assert "-AllowStartIfOnBatteries" in installer
+    assert "-DontStopIfGoingOnBatteries" in installer
 
 
 def test_browser_login_copy_describes_central_team_access():
