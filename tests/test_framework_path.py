@@ -9,16 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 
-try:
-    from workbench import production, service, framework_intake, master_workspace
-except ImportError:
-    sys.path.insert(0, r'G:\素材库工作台')
-    import workbench
-    if r'G:\素材库工作台\workbench' not in workbench.__path__:
-        workbench.__path__.append(r'G:\素材库工作台\workbench')
-    from workbench import production, service, framework_intake, master_workspace
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from workbench import production, service, framework_intake, master_workspace
 
-MODULE = Path(__file__).resolve().parents[1] / 'workbench/framework_path.py'
+MODULE = ROOT / 'workbench/framework_path.py'
 spec = importlib.util.spec_from_file_location('workbench.framework_path', MODULE)
 f = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(f)

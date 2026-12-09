@@ -9,8 +9,8 @@ import pytest
 ROOT = Path(os.environ.get('FRAMEWORK_PATH_ROOT', Path(__file__).resolve().parents[1]))
 MODULE = ROOT / 'workbench/framework_path.py'
 
-if r'G:\素材库工作台' not in sys.path:
-    sys.path.insert(0, r'G:\素材库工作台')
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 import workbench
 if str(ROOT / 'workbench') not in workbench.__path__:
     workbench.__path__.insert(0, str(ROOT / 'workbench'))

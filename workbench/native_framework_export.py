@@ -28,7 +28,7 @@ TOLERANCE = 1 / RATE + 1e-9
 ARTIFACTS = {'framework-project.zip', 'validation.json', 'README.txt'}
 ACCEPTANCE_FILE = 'application-acceptance.json'
 ACCEPTANCE_ACTIONS = ('opened', 'saved', 'reopened', 'accepted')
-ADAPTER_PATH = Path(__file__).resolve().parents[1] / 'deliveries/20261014-original-framework/tools/native_capcut.py'
+ADAPTER_PATH = Path(__file__).with_name('native_capcut_adapter.py')
 LOCK = threading.RLock()
 
 

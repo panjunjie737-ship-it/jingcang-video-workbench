@@ -94,7 +94,11 @@ def media(identifier,product_id):
             raise service.DomainError('原片内容与提取记录不一致，请重新核对来源。',409)
         if _stat(source)!=before:raise service.DomainError('原片正在更新，请稍后重试。',409)
         key=hashlib.sha256((METHOD+'\0'+digest).encode('ascii')).hexdigest()
-        cache=service.safe_path(directory/'browser-preview'/key,[directory]);cache.mkdir(parents=True,exist_ok=True)
+        # Keep the cache path comfortably below the legacy Windows MAX_PATH
+        # boundary. The complete key remains in preview.json and is validated
+        # before reuse, so the shortened directory name cannot silently return
+        # a colliding derivative.
+        cache=service.safe_path(directory/'browser-preview'/key[:24],[directory]);cache.mkdir(parents=True,exist_ok=True)
         # Reuse the existing cross-process cache lock without touching any render
         # job/status. A dead process releases the OS lock automatically.
         from .batch_render_worker import cache_lock
@@ -106,7 +110,7 @@ def media(identifier,product_id):
             if cached:
                 if _stat(source)!=before:raise service.DomainError('原片正在更新，请稍后重试。',409)
                 return cached
-            temporary=cache/(uuid.uuid4().hex+'.partial.mp4')
+            temporary=cache/'.partial.mp4'
             try:
                 if not ENCODER.acquire(timeout=360):
                     raise service.DomainError('原片兼容预览正在排队，请稍后重试。',503)

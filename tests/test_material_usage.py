@@ -1,9 +1,6 @@
 import copy
 import json
 from pathlib import Path
-import sys
-
-sys.path.insert(0, 'G:/素材库工作台/tests')
 from test_workbench import context
 from test_picture_usage_integration import usage_env, make_manifest, write_manifest
 from workbench import service, production, material_plan, picture_usage, db

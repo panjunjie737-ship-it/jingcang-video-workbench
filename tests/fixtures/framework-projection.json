@@ -1,0 +1,44 @@
+{
+  "protocol_version": 1,
+  "source_system": "product-framework",
+  "source_kind": "saved_cache",
+  "source_updated_at": "2026-09-24T12:00:00Z",
+  "stale": false,
+  "is_demo": true,
+  "framework_id": "recFramework",
+  "name": "测试框架",
+  "declared_version": "v1",
+  "is_current": true,
+  "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "product_ids": ["recProduct"],
+  "source_ids": ["recSource"],
+  "review_status": "pending",
+  "requirements": [
+    {
+      "requirement_id": "S001",
+      "role": "产品展示",
+      "original_language": "Thai",
+      "script_original": "ต้นฉบับทดสอบ",
+      "script_zh": "测试中文",
+      "script_th": "ภาษาไทยสำหรับทดสอบ",
+      "visual_description": "展示产品使用动作",
+      "replacement_description": "保持相同动作含义",
+      "material_description": "可见喷洒过程",
+      "edit_notes": "按对白起止对齐",
+      "reference": {
+        "source_id": "recSource",
+        "start": 0.0,
+        "end": 3.0,
+        "duration": 3.0,
+        "status": "unverified"
+      },
+      "must_include": ["产品", "喷洒"],
+      "must_exclude": ["无关品牌"],
+      "completeness": null,
+      "minimum_seconds": 2.0,
+      "target_seconds": 3.0,
+      "maximum_seconds": 4.0,
+      "confirmed": false
+    }
+  ]
+}

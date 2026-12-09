@@ -167,7 +167,13 @@ def account_scope():
 
 def cache_scope():
     return account_scope() if configured() else provider()+':unconfigured'
-def voice_directory():return service.settings()['data']/'minimax-voices'/account_scope()
+def voice_directory():
+    root=service.settings()['data']/'minimax-voices';scope=account_scope()
+    legacy=root/scope
+    # Preserve existing profiles, while keeping fresh Windows installations
+    # below MAX_PATH. The 96-bit directory prefix still isolates providers and
+    # accounts; the complete hash remains the cache identity returned by APIs.
+    return legacy if legacy.exists() else root/scope[:24]
 def read_aliases():
     with VOICE_LOCK:
         path=voice_directory()/'aliases.json'
@@ -204,7 +210,12 @@ def preview(text,voice):
     try:
         directory=voice_directory()/'previews';directory.mkdir(parents=True,exist_ok=True)
         identifier=hashlib.sha256(json.dumps([text,voice,'speech-2.8-hd'],ensure_ascii=False).encode()).hexdigest();path=directory/(identifier+'.wav');cached=path.is_file()
-        if not cached:synthesize(text,voice,path)
+        if not cached:
+            # Reassert the final provider-scoped parent immediately before the
+            # writer opens the file. This also protects tests/custom synthesis
+            # implementations that write directly rather than via a temp file.
+            path.parent.mkdir(parents=True,exist_ok=True)
+            synthesize(text,voice,path)
         usage_path=path.parent/'usage.json';usage=json.loads(usage_path.read_text(encoding='utf-8')).get(path.name,{}) if usage_path.exists() else {}
         return {'id':identifier,'cached':cached,'text':text,'provider':provider(),'usage_characters':usage.get('usage_characters')}
     finally:CONNECTION_LOCK.release();PREVIEW_LOCK.release()
