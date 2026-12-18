@@ -55,7 +55,7 @@ Write-Host ('Workbench ready: ' + $url)
 if ($config.local_no_auth) {
   Write-Host 'Local mode: no account or password required. Do not expose this server to the network.'
 } elseif ($config.trusted_lan_no_auth) {
-  Write-Host 'Trusted LAN mode: no account or password required; private-network clients only.'
+  Write-Host 'Trusted LAN mode: select the employee identity once per browser, then no password is required.'
 } else {
   Write-Host 'Authenticated mode: sign in with an administrator or team account.'
 }

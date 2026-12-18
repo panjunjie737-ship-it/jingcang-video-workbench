@@ -1,6 +1,7 @@
 import {workflowNavigation,getWorkflowContext,rememberWorkflowContext,clearWorkflowContext,workflowDestination,activeWorkflowStep} from './workflow-context.js';
 import {installHoverPreview} from './hover-preview.js';
 import {providerHealthSummary} from './provider-health.js';
+import {deviceBindingForm,deviceBindingPayload} from './device-binding.js';
 installHoverPreview(document);
 let materialReturn=null;
 const materialViews=new Map();
@@ -33,6 +34,13 @@ async function runForm(form,action){form.addEventListener('submit',async event=>
 
 async function authenticate(){
   const bootstrap=await api('/bootstrap');
+  if(bootstrap.device_binding_required){
+    const users=await api('/device-binding/users');
+    $('#app').innerHTML=`<div class="auth"><section class="auth-story"><div class="brand"><span class="brand-mark">${icon('library')}</span>镜仓<small>MATERIAL WORKSPACE</small></div><div><div class="eyebrow">ONE-TIME DEVICE BINDING</div><h1>绑定一次，<br>以后直接进入。</h1><p>这台电脑的框架、审核动作和飞书回流都会记录到绑定员工名下。</p><div class="auth-process"><span>选择本人身份</span><span>绑定此浏览器</span><span>后续免密码</span></div></div><small>局域网设备绑定 · 员工归属可追踪</small></section><section class="auth-panel"><div class="auth-inner"><h2>首次绑定员工身份</h2><p>请选择本人身份。绑定后无需输入密码，后续工作记录将按此身份归属。</p>${deviceBindingForm(users)}<div class="auth-foot">请勿代替其他员工绑定；员工停用后，这台电脑的绑定会自动失效。</div></div></section></div>`;
+    const form=$('#device-binding-form');
+    runForm(form,async data=>{await api('/device-binding','POST',deviceBindingPayload(data.get('user_id')));state.user=await api('/me');await loadShell();});
+    return;
+  }
   try{state.user=await api('/me'); await loadShell(); return;}catch{}
   $('#app').innerHTML=`<div class="auth"><section class="auth-story"><div class="brand"><span class="brand-mark">${icon('library')}</span>镜仓<small>MATERIAL WORKSPACE</small></div><div><div class="eyebrow">YOUR FOOTAGE, ORGANIZED.</div><h1>每一个镜头，<br>都有合适的位置。</h1><p>从原片到可用素材，让分镜、分类、审核和交付在同一个工作台内完成。</p><div class="auth-process"><span>原片导入</span><span>集中分析</span><span>人工校准</span><span>素材交付</span></div></div><small>集中处理 · 原片保护 · 团队共享</small></section><section class="auth-panel"><div class="auth-inner"><h2>${bootstrap.setup_required?'建立你的素材工作台':'欢迎回来'}</h2><p>${bootstrap.setup_required?'首次使用，请在服务器本机创建管理员账号。':'登录以查看素材、处理任务和审核进度。'}</p><form id="auth-form"><label>账号<input name="name" autocomplete="username" required maxlength="80" placeholder="例如：pan"></label><label>密码<input type="password" name="password" autocomplete="${bootstrap.setup_required?'new-password':'current-password'}" minlength="12" maxlength="128" required placeholder="至少12个字符"></label><div class="error-text" role="alert"></div><button type="submit" class="primary">${bootstrap.setup_required?'创建管理员并进入':'登录工作台'} ${icon('arrow')}</button></form><div class="auth-foot">账号访问 · 数据集中保存<br>没有默认密码，请妥善保管你的账号。</div></div></section></div>`;
   runForm($('#auth-form'),async form=>{const body=Object.fromEntries(form);if(bootstrap.setup_required)await api('/setup','POST',body);await api('/login','POST',body);state.user=await api('/me');await loadShell();});
@@ -47,7 +55,7 @@ async function loadShell(){
   $('#product-select').onchange=async event=>{state.productId=event.target.value;localStorage.setItem('materialProduct',state.productId);state.offset=0;state.category='';state.selected.clear();await render();};
   if(state.user.local_no_auth){
     $('[data-action="logout"]')?.remove();
-    $('.user-area small').textContent='本机免登录';
+    $('.user-area small').textContent=state.user.device_bound?'已绑定此电脑':'本机免登录';
   }
   await render();
 }

@@ -258,3 +258,24 @@ def test_invalid_ai_cache_is_archived_for_real_retry(setup,monkeypatch):
     cw.execute(state['id'],'unit-test')
     assert not output.exists() and len(list(directory.glob('*.invalid-*.json')))==1
     assert cw.get(state['id'],state['product_id'])['revision']==1
+
+def test_classified_copy_creates_one_direct_production_for_revision(setup,monkeypatch):
+    from workbench import production
+    state=draft_state(setup);operation(state,'classify')
+    monkeypatch.setattr(cw,'ai',lambda i,m,p:({'lines':[{'id':s['id'],'role':'过渡','material':'喷洒后冲洗'} for s in p['lines']]},{'cache_key':'test'}))
+    cw.execute(state['id'],'unit-test');current=cw.get(state['id'],state['product_id'])
+    submitted=[]
+    def submit(document,actor):
+        submitted.append((copy.deepcopy(document),actor))
+        return {'status':'saved','request_id':document['request_id'],'result':{'framework_id':'fw-direct','product_id':document['product_id'],'revision':'a'*64}}
+    monkeypatch.setattr(production,'submit',submit)
+    monkeypatch.setattr(production,'get',lambda identifier,product_id:{'id':identifier,'product_id':product_id,'stage':'voice_setup'})
+    url=f"/api/browser/intake/{state['id']}/production?product_id={state['product_id']}"
+    first=setup[0].post(url,json={'revision':current['revision']})
+    second=setup[0].post(url,json={'revision':current['revision']})
+    assert first.status_code==200 and second.status_code==200
+    assert first.json()['id']==second.json()['id']
+    assert submitted[0][0]['request_id']==submitted[1][0]['request_id']
+    assert submitted[0][0]['segments'][0]['script_th']
+    stale=setup[0].post(url,json={'revision':current['revision']-1})
+    assert stale.status_code==409

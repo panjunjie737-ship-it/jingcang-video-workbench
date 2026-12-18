@@ -1,7 +1,8 @@
 import {protectDraft} from './navigation-guard.js';
+import {newUuid} from './uuid.js';
 const fieldMap=[['role','结构作用 *','例如：痛点、产品演示、效果对比'],['material_description','需要的素材画面 *','具体写出人物、产品、动作和场景'],['script_zh','中文口播','可直接粘贴已有中文文案'],['script_th','泰文口播','没有时可留空，后续补充'],['script_original','原始口播','保留原文，避免与改写稿混淆'],['original_language','原始语言','例如：中文、泰语'],['visual_description','原画面说明','参考案例中的画面'],['replacement_description','建议替换画面','准备采用什么画面'],['edit_notes','剪辑提示','动作起止、衔接与注意事项']];
 const choices={role:['钩子','痛点呈现','痛点放大／错误方法','产品介入','功能演示／效果证明','结果对比','信任强化／异议处理','CTA','过渡'],original_language:['泰语','中文','英语','越南语','印尼语','其他']};
-const freshSegment=()=>({key:'new_'+crypto.randomUUID().replaceAll('-',''),...Object.fromEntries(fieldMap.map(([key])=>[key,''])),start:null,end:null});
+const freshSegment=()=>({key:'new_'+newUuid().replaceAll('-',''),...Object.fromEntries(fieldMap.map(([key])=>[key,''])),start:null,end:null});
 const draftKey=route=>'framework-editor:'+route;
 const readDraft=route=>{try{return JSON.parse(sessionStorage.getItem(draftKey(route))||'null');}catch{return null;}};
 
@@ -13,7 +14,7 @@ export async function renderEditor(ctx,product,frameworkId){
   if(!draft){
     const loaded=frameworkId?await api('/browser/editor?'+new URLSearchParams({product_id:product.product_id,framework_id:frameworkId})):null;
     if(!isCurrent())return;
-    draft={document:loaded?{...loaded,request_id:crypto.randomUUID()}:{request_id:crypto.randomUUID(),product_id:product.product_id,framework_id:null,expected_revision:null,name:'',declared_version:'v1',source_url:'',source_note:'',segments:[freshSegment()]},dirty:false,job:null};
+    draft={document:loaded?{...loaded,request_id:newUuid()}:{request_id:newUuid(),product_id:product.product_id,framework_id:null,expected_revision:null,name:'',declared_version:'v1',source_url:'',source_note:'',segments:[freshSegment()]},dirty:false,job:null};
     if(loaded){draft.copyOnly=!loaded.editable;delete draft.document.editable;delete draft.document.storage;delete draft.document.review_status;}
   }
   for(const s of draft.document.segments)s.original_language=({'zh':'中文','zh-cn':'中文','zh-tw':'中文','th':'泰语','en':'英语','vi':'越南语','id':'印尼语'})[s.original_language.toLowerCase()]||s.original_language;
@@ -61,12 +62,12 @@ export async function renderEditor(ctx,product,frameworkId){
       if(draft.document.source_url){try{const u=new URL(draft.document.source_url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error();}catch{showMessage('参考链接请使用不含账号密码的http或https网址。',true);return;}}
       if(new TextEncoder().encode(JSON.stringify(draft.document)).length>520000){showMessage('本次内容过长，请减少内容后再保存。',true);return;}
       for(const [i,s]of draft.document.segments.entries()){if(s.start===null&&s.end===null)continue;if(s.start===null||s.end===null||s.start<last||s.end<=s.start){showMessage(`第${i+1}段参考时间无效或重叠，也可同时留空。`,true);return;}last=s.end;}
-      if(draft.copyOnly){draft.document.framework_id=null;draft.document.expected_revision=null;draft.document.segments.forEach(s=>s.key='new_'+crypto.randomUUID().replaceAll('-',''));draft.copyOnly=false;}
+      if(draft.copyOnly){draft.document.framework_id=null;draft.document.expected_revision=null;draft.document.segments.forEach(s=>s.key='new_'+newUuid().replaceAll('-',''));draft.copyOnly=false;}
       draft.job={request_id:draft.document.request_id,status:'queued'};persist();
     }
     freeze(true);root.querySelector('#editor-retry').hidden=true;showMessage('正在提交保存，请保持本页，结果会自动更新…');
     try{draft.job=await api('/browser/editor','POST',draft.document);persist();if(alive())await poll();}
-    catch(error){if(alive()){showMessage(error.message,true);root.querySelector('#editor-retry').hidden=false;if([409,413,422].includes(error.status)){draft.job=null;draft.document.request_id=crypto.randomUUID();persist();freeze(false);root.querySelector('#editor-retry').hidden=true;}}}
+    catch(error){if(alive()){showMessage(error.message,true);root.querySelector('#editor-retry').hidden=false;if([409,413,422].includes(error.status)){draft.job=null;draft.document.request_id=newUuid();persist();freeze(false);root.querySelector('#editor-retry').hidden=true;}}}
   }
   async function poll(){
     if(!alive())return;
@@ -76,7 +77,7 @@ export async function renderEditor(ctx,product,frameworkId){
       if(job.status==='saved'){
         draft.dirty=false;sessionStorage.removeItem(draftKey(route));sessionStorage.setItem('framework-editor-success',JSON.stringify({product:product.product_id,name:draft.document.name}));navigate(back+'/production/'+draft.document.request_id);return;
       }
-      if(job.status==='failed'){showMessage(job.error||job.message,true);root.querySelector('#editor-retry').hidden=false;if(job.can_revise){draft.job=null;draft.document.request_id=crypto.randomUUID();persist();freeze(false);root.querySelector('#editor-retry').hidden=true;}return;}
+      if(job.status==='failed'){showMessage(job.error||job.message,true);root.querySelector('#editor-retry').hidden=false;if(job.can_revise){draft.job=null;draft.document.request_id=newUuid();persist();freeze(false);root.querySelector('#editor-retry').hidden=true;}return;}
       pollTimer=setTimeout(poll,1200);
     }catch(error){if(alive()){showMessage(error.message,true);root.querySelector('#editor-retry').hidden=false;}}
   }

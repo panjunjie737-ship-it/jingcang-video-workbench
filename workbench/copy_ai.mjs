@@ -221,14 +221,19 @@ async function main(){try{
   const input=JSON.parse(fs.readFileSync(inputFile,'utf8'));
   if(!prompts[input.mode])throw Error('mode');
   const {loadLocalEnv}=await import(pathToFileURL(path.join(legacy,'scripts/lib/loadLocalEnv.mjs')));loadLocalEnv(legacy);
-  if(['never','off','disabled'].includes((process.env.AI_API_CALL_POLICY||'').toLowerCase()))throw Error('已有配置禁止调用翻译服务。');
+  const policy=process.env.MATERIAL_COPY_AI_POLICY??process.env.AI_API_CALL_POLICY??'';
+  if(['never','off','disabled'].includes(policy.toLowerCase()))throw Error('已有配置禁止调用翻译服务。');
   const primaryConfig=resolveProviderConfig(process.env);
   process.env.OPENAI_BASE_URL=primaryConfig.baseUrl;
   process.chdir(legacy);process.env.OPENAI_CURL_MAX_TIME_SEC='120';process.env.OPENAI_CURL_RETRY_COUNT='0';process.env.WORKBENCH_COPY_RETRY_AFTER='1';
   createRequire(import.meta.url)(path.join(legacy,'scripts/openai_fetch_bootstrap.cjs'));
   const model=primaryConfig.model;
   const prompt=buildPrompt(input.mode,input.payload);
-  const useDashscopeMt=primaryConfig.provider==='dashscope'&&['translate','repair_translation'].includes(input.mode);
+  // The MT endpoint is appropriate for a fresh zh -> th translation, but it
+  // only sees the source sentence. Semantic repair must receive the rejected
+  // Thai text and audit issue, so route it through the instruction-following
+  // chat model instead of deterministically repeating the same MT output.
+  const useDashscopeMt=primaryConfig.provider==='dashscope'&&input.mode==='translate';
   const mtModel=process.env.DASHSCOPE_MT_MODEL||'qwen-mt-flash';
   const mtDomain='Spoken ecommerce video dialogue. Preserve confirmed meaning, numbers, product claims and Latin brand names. Use natural Thai.';
   const mtGlossary=[

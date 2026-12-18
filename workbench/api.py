@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import db
@@ -27,6 +27,7 @@ from . import capcut_local_import, material_evaluation, material_visual, materia
 from . import copy_export, production, minimax_audio, material_plan, batch_plans, visual_match, material_quality, batch_render, audio_import, audio_timeline, audio_fit
 from . import voiced_batches, voiced_render, master_workspace, master_audio, master_structure, master_picture, master_render, master_reference_variant
 from . import finishing, finishing_packaging, finishing_audio, packaging_render, master_audio_apply, master_alignment
+from . import feishu_backflow
 from .security import digest, hash_password, verify_password
 from .settings import ROOT, settings
 
@@ -57,6 +58,7 @@ async def lifespan(app):
     batch_render.recover()
     voiced_render.recover()
     master_render.recover()
+    feishu_backflow.kick()
     service.atomic_json(settings()['data']/'server-status.json',{'pid':os.getpid(),'started':db.now()})
     yield
 
@@ -106,6 +108,8 @@ async def boundary(request,call_next):
 _TRUSTED_LAN_NETWORKS = tuple(
     ipaddress.ip_network(value) for value in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')
 )
+_DEVICE_COOKIE = 'workbench_device'
+_DEVICE_COOKIE_MAX_AGE = 2 * 365 * 24 * 3600
 
 
 def _trusted_lan_client(request):
@@ -116,6 +120,22 @@ def _trusted_lan_client(request):
     except ValueError:
         return False
     return address.is_loopback or any(address in network for network in _TRUSTED_LAN_NETWORKS)
+
+
+def _trusted_device_user(request):
+    token = request.cookies.get(_DEVICE_COOKIE, '')
+    if not token:
+        return None
+    records = db.rows('''SELECT u.id,u.name,u.role FROM device_bindings d JOIN users u ON u.id=d.user_id
+        WHERE d.token=? AND u.active=1''', (digest(token),))
+    if not records:
+        return None
+    return {**records[0], 'local_no_auth': True, 'device_bound': True}
+
+
+def _require_trusted_device_mode(request):
+    if not settings().get('trusted_lan_no_auth') or not _trusted_lan_client(request):
+        raise service.DomainError('设备绑定入口不可用', 404)
 
 
 def current_user(request:Request):
@@ -131,7 +151,10 @@ def current_user(request:Request):
     if settings().get('trusted_lan_no_auth'):
         if not _trusted_lan_client(request):
             raise service.DomainError('免登录入口仅限受信任局域网',403)
-        return {'id':'lan-operator','name':'局域网工作空间','role':'admin','local_no_auth':True}
+        user = _trusted_device_user(request)
+        if not user:
+            raise service.DomainError('这台电脑尚未绑定员工身份',401)
+        return user
     token = request.cookies.get('workbench_session','')
     records = db.rows('''SELECT u.id,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user_id
         WHERE s.token=? AND s.expires>? AND u.active=1''',(digest(token),time.time()))
@@ -157,10 +180,54 @@ class Credentials(BaseModel):
     password:str = Field(min_length=12,max_length=128)
 
 
+class DeviceBindingInput(BaseModel):
+    user_id:str = Field(min_length=1,max_length=160,pattern=r'^[A-Za-z0-9_-]+$')
+
+
 @app.get('/api/bootstrap')
-def bootstrap():
-    local = bool(settings().get('local_no_auth') or settings().get('trusted_lan_no_auth'))
-    return {'setup_required':not local and not bool(db.rows('SELECT id FROM users LIMIT 1')),'local_no_auth':local}
+def bootstrap(request:Request):
+    config = settings()
+    trusted_device = bool(config.get('trusted_lan_no_auth'))
+    local = bool(config.get('local_no_auth') or trusted_device)
+    result = {
+        'setup_required':not local and not bool(db.rows('SELECT id FROM users LIMIT 1')),
+        'local_no_auth':local,
+    }
+    if trusted_device:
+        result.update(
+            device_binding_required=_trusted_device_user(request) is None,
+            access_mode='trusted_lan_device',
+        )
+    return result
+
+
+@app.get('/api/device-binding/users')
+def device_binding_users(request:Request):
+    _require_trusted_device_mode(request)
+    return db.rows('SELECT id,name,role FROM users WHERE active=1 ORDER BY name,id')
+
+
+@app.post('/api/device-binding')
+def bind_device(body:DeviceBindingInput,request:Request):
+    _require_trusted_device_mode(request)
+    if _trusted_device_user(request):
+        raise service.DomainError('这台电脑已经绑定员工身份',409)
+    users = db.rows('SELECT id,name,role FROM users WHERE id=? AND active=1',(body.user_id,))
+    if not users:
+        raise service.DomainError('员工不存在或已停用',404)
+    token = secrets.token_urlsafe(32)
+    with db.transaction() as connection:
+        connection.execute(
+            'INSERT INTO device_bindings(token,user_id,created) VALUES(?,?,?)',
+            (digest(token),users[0]['id'],db.now()),
+        )
+        db.audit(connection,users[0]['id'],'device_bind',users[0]['id'],{})
+    response = JSONResponse({'ok':True,'user':users[0]})
+    response.set_cookie(
+        _DEVICE_COOKIE,token,httponly=True,samesite='lax',secure=settings()['secure_cookie'],
+        max_age=_DEVICE_COOKIE_MAX_AGE,
+    )
+    return response
 
 
 @app.post('/api/setup')
@@ -765,6 +832,10 @@ class CopyEdit(BaseModel):
     draft: dict
 
 
+class CopyProductionInput(BaseModel):
+    revision: int = Field(ge=1)
+
+
 class CopyResolution(BaseModel):
     revision: int = Field(ge=1)
     line_id: str = Field(max_length=80)
@@ -839,6 +910,15 @@ def intake_document(identifier:str,product_id:str,user=Depends(reviewer)):
     return framework_intake.document(identifier,product_id)
 
 
+@app.post('/api/browser/intake/{identifier}/production')
+def intake_production(identifier:str,product_id:str,body:CopyProductionInput,user=Depends(reviewer)):
+    state=framework_intake.read(identifier,product_id)
+    current=copy_workflow.view(state)
+    if current.get('revision')!=body.revision:raise service.DomainError('文案版本已变化，请刷新后重试',409)
+    document=copy_workflow.production_document(state)
+    production.submit(document,user['id'])
+    return production.get(document['request_id'],product_id)
+
 @app.get('/api/browser/intake/{identifier}/media')
 def intake_media(identifier:str,product_id:str,user=Depends(reviewer)):
     path=intake_preview.media(identifier,product_id)
@@ -863,6 +943,13 @@ class VoiceAudition(BaseModel):
 class VoiceAlias(BaseModel):
     identifier: str
     name: str
+
+class ManagementFeedbackInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    owner: str = Field(default='',max_length=200)
+    due_date: str = Field(default='',max_length=40)
+    review_status: str = Field(default='',max_length=100)
+    management_note: str = Field(default='',max_length=4000)
 
 @app.post('/api/browser/minimax/alias')
 def minimax_alias(body:VoiceAlias,user=Depends(reviewer)):
@@ -899,6 +986,34 @@ def production_list(product_id:str,user=Depends(reviewer)):
 @app.get('/api/browser/production/{identifier}')
 def production_get(identifier:str,product_id:str,user=Depends(reviewer)):
     return production.get(identifier,product_id)
+
+@app.get('/api/browser/production/{identifier}/feishu-sync')
+def production_feishu_sync(identifier:str,product_id:str,user=Depends(reviewer)):
+    return feishu_backflow.status(identifier,product_id)
+
+@app.post('/api/browser/production/{identifier}/feishu-sync/{event_id}/retry')
+def production_feishu_retry(identifier:str,event_id:str,product_id:str,user=Depends(reviewer)):
+    result=feishu_backflow.retry(event_id,identifier,product_id,user['id'])
+    feishu_backflow.kick()
+    return result
+
+@app.get('/api/browser/production/{identifier}/management-feedback')
+def production_management_feedback(identifier:str,product_id:str,user=Depends(reviewer)):
+    production.read(identifier,product_id)
+    return {'feedback':feishu_backflow.get_feedback(identifier,product_id)}
+
+@app.put('/api/browser/production/{identifier}/management-feedback')
+def production_management_feedback_save(identifier:str,product_id:str,body:ManagementFeedbackInput,user=Depends(reviewer)):
+    return {'feedback':feishu_backflow.save_feedback(
+        identifier,product_id,body.model_dump(),user['id'])}
+
+@app.post('/api/browser/production/{identifier}/management-feedback/pull')
+def production_management_feedback_pull(identifier:str,product_id:str,user=Depends(reviewer)):
+    return {'feedback':feishu_backflow.pull_feedback(identifier,product_id,user['id'])}
+
+@app.post('/api/browser/feishu-sync/flush')
+def feishu_sync_flush(user=Depends(admin)):
+    return feishu_backflow.sync_pending()
 
 @app.get('/api/browser/production/{identifier}/path')
 def framework_path_get(identifier:str,product_id:str,user=Depends(reviewer)):
@@ -1214,7 +1329,16 @@ def master_alignment_preview(identifier:str,product_id:str,plan_id:str,user=Depe
 
 @app.post('/api/browser/production/{identifier}/master/alignment/apply')
 def master_alignment_apply(identifier:str,product_id:str,body:MasterAlignmentApplyInput,user=Depends(reviewer)):
-    return master_alignment.apply(identifier,product_id,body.plan_id,user['id'])
+    result=master_alignment.apply(identifier,product_id,body.plan_id,user['id'])
+    try:
+        state=production.read(identifier,product_id)
+    except service.DomainError:
+        state={}
+    feishu_backflow.safe_enqueue('master_ready',identifier,product_id,{
+        'revision':body.plan_id,'framework_name':state.get('name',''),
+        'stage':'master_ready','segment_count':len(state.get('document',{}).get('segments',[])),
+    })
+    return result
 
 @app.post('/api/browser/production/{identifier}/master/alignment/restore')
 def master_alignment_restore(identifier:str,product_id:str,body:MasterAlignmentRestoreInput,user=Depends(reviewer)):
@@ -1356,7 +1480,18 @@ def native_framework_status(identifier:str,product_id:str,user=Depends(reviewer)
 
 @app.post('/api/browser/production/{identifier}/master/native-export')
 def native_framework_start(identifier:str,product_id:str,body:NativeFrameworkExportInput,user=Depends(reviewer)):
-    return native_framework_export.start(identifier,product_id,body.expected_signature,user['id'])
+    result=native_framework_export.start(identifier,product_id,body.expected_signature,user['id'])
+    if result.get('status')=='ready':
+        try:
+            state=production.read(identifier,product_id)
+        except service.DomainError:
+            state={}
+        feishu_backflow.safe_enqueue('capcut_exported',identifier,product_id,{
+            'revision':result.get('render_signature') or body.expected_signature,
+            'framework_name':state.get('name',''),'stage':'capcut_exported',
+            'export_id':result.get('export_id',''),
+        })
+    return result
 
 @app.post('/api/browser/production/{identifier}/master/native-export/{export_id}/application-acceptance')
 def native_framework_acceptance(identifier:str,product_id:str,export_id:str,body:NativeFrameworkAcceptanceInput,user=Depends(reviewer)):

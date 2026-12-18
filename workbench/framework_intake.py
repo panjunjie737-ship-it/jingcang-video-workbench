@@ -27,6 +27,22 @@ SLOT = threading.Semaphore(1)
 ACTIVE = {'queued','probing','transcribing','translating','downloading'}
 
 
+def whisper_model():
+    """Select the best installed local ASR model without using a paid API."""
+    configured=os.environ.get('MATERIAL_WHISPER_MODEL','').strip()
+    if configured:
+        path=Path(configured).expanduser().resolve()
+        if not path.is_file():raise service.DomainError('已配置的 Whisper 模型不存在，请检查本机模型路径。')
+        return path
+    settings=service.settings();engine=settings.get('engine')
+    roots=([Path(engine).resolve()/'models'] if engine else [])+[LEGACY/'models']
+    for name in ('ggml-medium.bin','ggml-small.bin'):
+        for root_path in roots:
+            candidate=root_path/name
+            if candidate.is_file():return candidate
+    raise service.DomainError('本机缺少 Whisper 转写模型，请先安装 medium 或 small 模型。')
+
+
 def root():
     return service.settings()['data']/'framework-intake'
 
@@ -97,7 +113,53 @@ def _timing_finish(state, status, detail=None):
 
 
 def public(state):
-    return {k:v for k,v in state.items() if k not in {'source_path'}}
+    result={**{k:v for k,v in state.items() if k not in {'source_path'}},'auto_copy_enabled':automatic_copy_enabled()}
+    if state.get('status')=='ready' and not state.get('copy'):
+        result['reusable_copy']=reusable_copy(state)
+    return result
+
+
+def _video_for_reuse(state):
+    if state.get('kind')=='local':
+        return source_path(state.get('source_path',''))
+    path=folder(state['id'])/'source.video'
+    if not path.is_file():raise service.DomainError('原片文件不存在',404)
+    return path
+
+
+def reusable_copy(state):
+    """Suggest a validated prior copy for the identical product and source bytes."""
+    digest=state.get('sha256')
+    if not digest or state.get('status')!='ready' or state.get('copy'):
+        return None
+    try:
+        current=_video_for_reuse(state)
+        if service.file_hash(current)!=digest:return None
+    except (service.DomainError,OSError):
+        return None
+    from . import copy_workflow
+    candidates=[]
+    for path in root().glob('*/state.json'):
+        if path.parent.name==state['id']:continue
+        try:
+            other=read(path.parent.name)
+            draft=other.get('copy') or {}
+            if (other.get('product_id')!=state['product_id'] or other.get('sha256')!=digest
+                    or other.get('status')!='ready' or draft.get('stage')!='classified'):
+                continue
+            source=_video_for_reuse(other)
+            if source.stat().st_size!=current.stat().st_size or service.file_hash(source)!=digest:continue
+            segments=copy_workflow.document(other)['segments']
+            if segments:
+                candidates.append((other.get('updated',0),{'id':other['id'],'revision':draft['revision'],'segments':len(segments)}))
+        except (service.DomainError,OSError,KeyError,TypeError,ValueError):
+            continue
+    return max(candidates,key=lambda item:item[0])[1] if candidates else None
+
+
+def automatic_copy_enabled():
+    policy=os.environ.get('MATERIAL_COPY_AI_POLICY',os.environ.get('AI_API_CALL_POLICY',''))
+    return policy.strip().lower() not in {'never','off','disabled'}
 
 
 def listing(product_id):
@@ -391,8 +453,10 @@ def run(identifier):
                 # Existing successful ASR does not depend on Whisper/model being
                 # installed again when only downstream preparation is retried.
                 scratch=Path(tempfile.gettempdir())/'material-intake-runtime';scratch.mkdir(exist_ok=True)
-                model=scratch/'ggml-small.bin'
-                if not model.exists():shutil.copyfile(LEGACY/'models/ggml-small.bin',model)
+                installed_model=whisper_model();model=scratch/installed_model.name
+                if not model.is_file() or model.stat().st_size!=installed_model.stat().st_size:
+                    partial=scratch/(installed_model.name+'.part')
+                    shutil.copyfile(installed_model,partial);partial.replace(model)
                 progress('transcribing','正在本机识别原片语言和完整口播，通常需要数分钟')
                 task=scratch/identifier;task.mkdir(exist_ok=True)
                 command([FFMPEG,'-v','error','-y','-i',source,'-vn','-ac','1','-ar','16000',
@@ -404,10 +468,12 @@ def run(identifier):
                 service.atomic_json(directory/'asr.json',recognized)
             raw,rows=read_asr(directory/'asr.json',duration);state.update(language=raw['result']['language'],raw_rows=rows)
             state.pop('failure_stage',None)
-            progress('ready','原文已提取，正在整理全文文案')
+            auto_copy=automatic_copy_enabled()
+            progress('ready','原文已提取，正在整理全文文案' if auto_copy else '原文已提取，可人工整理框架；自动翻译已关闭')
             _timing_finish(state, 'completed')
-            from . import copy_workflow
-            copy_workflow.begin(identifier,state['product_id'],0,'prepare')
+            if auto_copy:
+                from . import copy_workflow
+                copy_workflow.begin(identifier,state['product_id'],0,'prepare')
         except Exception as error:
             message=str(error) if isinstance(error,service.DomainError) else '提取未完成（工具超时或文件格式异常）。已保留已有结果，请重试。'
             diagnostic=error.diagnostic if isinstance(error,IntakeCommandError) else {'category':'validation_failed' if isinstance(error,service.DomainError) else 'unexpected_error'}

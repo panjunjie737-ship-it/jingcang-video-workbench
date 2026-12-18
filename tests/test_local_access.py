@@ -82,13 +82,24 @@ def test_authenticated_lan_client_can_sign_in_after_local_admin_setup(local_conf
         assert me['role'] == 'admin'
 
 
-def test_trusted_private_lan_can_enter_without_password(local_config):
+def test_trusted_private_lan_requires_one_time_device_binding(local_config):
     local_config.update(
         local_no_auth=False,
         trusted_lan_no_auth=True,
         host='0.0.0.0',
         allowed_hosts=['192.168.5.10', '127.0.0.1', 'localhost'],
+        secure_cookie=False,
     )
+    db.init()
+    with db.transaction() as connection:
+        connection.execute(
+            'INSERT INTO users(id,name,password,role,active) VALUES(?,?,?,?,?)',
+            ('user-pan', '潘俊杰', 'not-used-for-device-binding', 'admin', 1),
+        )
+        connection.execute(
+            'INSERT INTO users(id,name,password,role,active) VALUES(?,?,?,?,?)',
+            ('user-disabled', '已停用成员', 'not-used', 'viewer', 0),
+        )
     with TestClient(
         api.app,
         base_url='http://localhost',
@@ -97,15 +108,60 @@ def test_trusted_private_lan_can_enter_without_password(local_config):
         assert remote.get('/api/bootstrap').json() == {
             'setup_required': False,
             'local_no_auth': True,
+            'device_binding_required': True,
+            'access_mode': 'trusted_lan_device',
         }
+        assert remote.get('/api/me').status_code == 401
+        users = remote.get('/api/device-binding/users').json()
+        assert users == [{'id': 'user-pan', 'name': '潘俊杰', 'role': 'admin'}]
+        response = remote.post(
+            '/api/device-binding',
+            headers={'X-Workbench': '1', 'Origin': 'http://localhost'},
+            json={'user_id': 'user-pan'},
+        )
+        assert response.status_code == 200
+        assert 'workbench_device=' in response.headers['set-cookie']
+        assert 'HttpOnly' in response.headers['set-cookie']
+        assert 'SameSite=lax' in response.headers['set-cookie']
+        assert remote.get('/api/bootstrap').json()['device_binding_required'] is False
         me = remote.get('/api/me').json()
         assert me == {
-            'id': 'lan-operator',
-            'name': '局域网工作空间',
+            'id': 'user-pan',
+            'name': '潘俊杰',
             'role': 'admin',
             'local_no_auth': True,
+            'device_bound': True,
         }
         assert remote.get('/api/products').status_code == 200
+
+
+def test_trusted_lan_device_binding_rejects_inactive_or_unknown_users(local_config):
+    local_config.update(
+        local_no_auth=False,
+        trusted_lan_no_auth=True,
+        host='0.0.0.0',
+        allowed_hosts=['192.168.5.10', '127.0.0.1', 'localhost'],
+        secure_cookie=False,
+    )
+    db.init()
+    with db.transaction() as connection:
+        connection.execute(
+            'INSERT INTO users(id,name,password,role,active) VALUES(?,?,?,?,?)',
+            ('user-disabled', '已停用成员', 'not-used', 'viewer', 0),
+        )
+    with TestClient(
+        api.app,
+        base_url='http://localhost',
+        client=('192.168.5.20', 50001),
+    ) as remote:
+        for user_id in ('user-disabled', 'missing-user'):
+            response = remote.post(
+                '/api/device-binding',
+                headers={'X-Workbench': '1', 'Origin': 'http://localhost'},
+                json={'user_id': user_id},
+            )
+            assert response.status_code == 404
+        assert remote.get('/api/me').status_code == 401
 
 
 @pytest.mark.parametrize('remote', ['8.8.8.8', '203.0.113.20'])

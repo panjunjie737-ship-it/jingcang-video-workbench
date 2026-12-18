@@ -32,6 +32,7 @@ async function mount(t,state,options={}){
     const api=async(url,method='GET',body)=>{
       const f=window.fixture;if(method==='GET')return copy(f.state);
       f.calls.push({url,method,body:copy(body)});
+      if(url.includes('/production'))return copy(f.options.productionResponse||{id:'production-fixture',stage:'voice_setup'});
       if(url.includes('/action')){
         if(f.options.actionError)throw Error(f.options.actionError);
         if(f.options.pauseAction)await new Promise(resolve=>f.resumeAction=resolve);
@@ -187,4 +188,17 @@ test('a stale sentence with an old audit phase still asks for translation, not f
   assert.equal(await page.locator('[data-review-count="repair"]').textContent(),'0');
   await page.locator('[data-th-update="L1"]').click();await page.waitForFunction(()=>window.fixture.calls.length===1);
   assert.deepEqual((await actionCalls(page))[0].body,{revision:7,mode:'translate',line_ids:['L1']});
+});
+test('classified copy continues directly to voice production without opening generic framework editor',async t=>{
+  const state=draft();state.stage='classified';state.classification={basis:'fixture',lines:[]};
+  const page=await mount(t,state,{productionResponse:{id:'production-direct',stage:'voice_setup'}});
+  assert.equal(await page.locator('#copy-production').textContent(),'继续：分角色口播与分镜 →');
+  assert.equal(await page.locator('#copy-editor').count(),0);
+  await page.locator('#copy-production').click();
+  await page.waitForFunction(()=>window.destination==='products/source/test-product/production/production-direct');
+  const sent=await calls(page);
+  assert.equal(sent.length,1);
+  assert.match(sent[0].url,/\/api\/browser\/intake\/isolated-copy\/production\?product_id=test-product$/);
+  assert.equal(sent[0].method,'POST');
+  assert.deepEqual(sent[0].body,{revision:7});
 });

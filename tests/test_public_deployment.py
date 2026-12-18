@@ -175,7 +175,7 @@ def test_windows_auto_update_installer_schedules_verified_local_sync():
     assert plan["repository_root"] in plan["command"]
     assert plan["triggers"] == ["logon", "daily-04:00"]
     assert "pull-and-verify.ps1" in plan["command"]
-    assert "-RestartLocal" in plan["command"]
+    assert '-CentralTaskName "Jingcang Central Server"' in plan["command"]
 
 
 def test_windows_updater_validates_target_before_activation():
@@ -189,7 +189,24 @@ def test_windows_updater_validates_target_before_activation():
     assert "public-ci" in updater
     assert "scripts\\public_repo_audit.py" in updater
     assert "update-status.json" in updater
-    assert "RestartLocal" in updater
+    assert "CentralTaskName" in updater
+    assert "restart-central.ps1" in updater
+    assert updater.index("CentralTaskName") < updater.index("RestartLocal")
+
+
+def test_central_restart_preserves_team_access_and_verifies_loaded_process():
+    restart = ROOT / "deploy" / "windows" / "restart-central.ps1"
+    assert restart.is_file()
+    script = restart.read_text(encoding="utf-8")
+
+    assert "central-server-plan.json" in script
+    assert "Stop-ScheduledTask" in script
+    assert "Start-ScheduledTask" in script
+    assert "/api/bootstrap" in script
+    assert "trusted_lan_device" in script
+    assert "server-status.json" in script
+    assert "pid" in script
+    assert "start.ps1" not in script
 
 
 def test_windows_central_server_installer_produces_safe_lan_plan():
@@ -250,6 +267,15 @@ def test_central_launcher_uses_trusted_lan_no_auth_and_configured_network_bindin
     assert "$env:MATERIAL_LOCAL_NO_AUTH" in start
     assert "--host ' + $config.host" in start
     assert "MATERIAL_TRUSTED_LAN_NO_AUTH" in start
+
+
+def test_central_launcher_enables_only_the_three_column_copy_ai_pipeline():
+    launcher = (ROOT / "deploy" / "windows" / "start-central.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert "AI_API_CALL_POLICY = 'off'" in launcher
+    assert "MATERIAL_COPY_AI_POLICY = 'allowed'" in launcher
 
 
 def test_central_installer_health_checks_task_and_rolls_back_failed_install():

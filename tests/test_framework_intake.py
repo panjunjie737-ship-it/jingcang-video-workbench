@@ -94,6 +94,57 @@ def test_recovery_and_retry_do_not_rewrite_ready_results(setup):
     with pytest.raises(service.DomainError):intake.retry(state['id'],product)
 
 
+@pytest.mark.parametrize('policy,should_start',[('off',False),('allowed',True)])
+def test_intake_respects_copy_policy_after_transcription(setup,monkeypatch,policy,should_start):
+    from workbench import copy_workflow
+    _,_,product=setup
+    state=intake.create(product,'upload',name='source.mp4',size=3)
+    directory=intake.folder(state['id'])
+    (directory/'source.video').write_bytes(b'abc')
+    intake.write(state,sha256=service.file_hash(directory/'source.video'))
+    (directory/'asr.json').write_text(json.dumps({'result':{'language':'ms'},'transcription':[
+        {'text':'Ayat pertama','offsets':{'from':0,'to':1000}},
+        {'text':'Ayat kedua','offsets':{'from':1000,'to':2000}},
+    ]}),encoding='utf-8')
+    monkeypatch.setattr(intake,'command',lambda *args,**kwargs:json.dumps({'format':{'duration':2},'streams':[{'codec_type':'audio'},{'codec_type':'video'}]}))
+    monkeypatch.setenv('AI_API_CALL_POLICY',policy)
+    called=[]
+    monkeypatch.setattr(copy_workflow,'begin',lambda *args,**kwargs:called.append(args))
+    intake.run(state['id'])
+    result=intake.read(state['id'])
+    assert result['status']=='ready',result['message']
+    assert result['raw_rows'][0]['text']=='Ayat pertama'
+    assert ('人工整理' in result['message']) is not should_start
+    assert bool(called) is should_start
+    assert intake.public(result)['auto_copy_enabled'] is should_start
+
+
+def test_copy_specific_policy_can_enable_three_column_workflow_while_global_ai_stays_off(monkeypatch):
+    monkeypatch.setenv('AI_API_CALL_POLICY','off')
+    monkeypatch.setenv('MATERIAL_COPY_AI_POLICY','allowed')
+
+    assert intake.automatic_copy_enabled() is True
+
+
+def test_same_video_can_link_existing_classified_copy_without_reprocessing(setup,monkeypatch):
+    from workbench import copy_workflow
+    _,_,product=setup
+    old=ready(setup)
+    current=ready(setup)
+    source=b'same source video'
+    for state in (old,current):
+        (intake.folder(state['id'])/'source.video').write_bytes(source)
+        intake.write(state,sha256=service.file_hash(intake.folder(state['id'])/'source.video'),bytes=len(source))
+    intake.write(old,copy={'stage':'classified','revision':40,'lines':[{'id':'one'}]})
+    monkeypatch.setattr(copy_workflow,'document',lambda state:{'segments':[{'key':'one'}]})
+    assert intake.public(intake.read(current['id']))['reusable_copy']=={'id':old['id'],'revision':40,'segments':1}
+    (intake.folder(old['id'])/'source.video').write_bytes(b'changed source')
+    assert intake.public(intake.read(current['id']))['reusable_copy'] is None
+    (intake.folder(old['id'])/'source.video').write_bytes(source)
+    intake.write(old,product_id='other-product')
+    assert intake.public(intake.read(current['id']))['reusable_copy'] is None
+
+
 def test_reference_asr_end_is_bounded_by_media_duration():
     rows=intake.normalize_asr({'transcription':[{'text':'最后一句口播','offsets':{'from':96000,'to':97800}}]},97.756)
     assert rows[0]['end']==97.756

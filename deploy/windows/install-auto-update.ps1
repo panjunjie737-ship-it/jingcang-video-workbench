@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory = $true)][string]$RepositoryRoot,
   [Parameter(Mandatory = $true)][string]$Python,
   [string]$TaskName = 'Jingcang Auto Update',
+  [string]$CentralTaskName = 'Jingcang Central Server',
   [switch]$DryRun
 )
 
@@ -17,7 +18,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $RepositoryRoot '.git'))) {
   throw 'RepositoryRoot is not a Git checkout. Clone the repository instead of using a source ZIP when enabling automatic updates.'
 }
 
-$arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $updateScript + '" -RepositoryRoot "' + $RepositoryRoot + '" -Python "' + $Python + '" -RestartLocal'
+$arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $updateScript + '" -RepositoryRoot "' + $RepositoryRoot + '" -Python "' + $Python + '" -CentralTaskName "' + $CentralTaskName + '" -RestartLocal'
 $plan = [ordered]@{
   task_name = $TaskName
   repository_root = $RepositoryRoot

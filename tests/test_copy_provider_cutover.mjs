@@ -58,6 +58,25 @@ test('CLI sends official mode only to DashScope and records the selected provide
   assert.equal(JSON.parse(fs.readFileSync(f.state,'utf8')).providers.dashscope.status,'closed');
 });
 
+test('semantic Thai repair uses the instruction-following model instead of repeating deterministic MT',()=>{
+  const f=fixture();
+  fs.writeFileSync(f.input,JSON.stringify({mode:'repair_translation',payload:{
+    lines:[{id:'L1',zh:'直接秒杀那些四位数的大牌香水。',th:'น้ำหอมแบรนด์เนมกำลังลดราคา',speaker_id:'s1',issues:[{kind:'meaning',quote:'直接秒杀',reason:'泰文误写成降价，遗漏竞争优势。',suggestion:''}],meaning_decisions:[]}],
+    context:{lines:[{id:'L1',zh:'直接秒杀那些四位数的大牌香水。',speaker_id:'s1'}]},speakers:{s1:{label:'旁白',role:'带货旁白'}},rules:[],
+  }}));
+  const result=run(f,{
+    COPY_TRANSLATION_PRIMARY_PROVIDER:'dashscope',DASHSCOPE_API_KEY:'dashscope-fixture-key',
+    DASHSCOPE_BASE_URL:'https://dashscope.fixture/compatible-mode/v1',
+    DASHSCOPE_TRANSLATION_MODEL:'qwen-plus-fixture',DASHSCOPE_MT_MODEL:'qwen-mt-fixture',
+  });
+  assert.equal(result.status,0,result.stderr);
+  const call=JSON.parse(fs.readFileSync(path.join(f.directory,'calls.jsonl'),'utf8').trim().split(/\r?\n/)[0]);
+  assert.equal(call.body.model,'qwen-plus-fixture');
+  assert.equal(call.body.translation_options,undefined);
+  assert.match(call.body.messages[1].content,/只修改泰文/);
+  assert.match(call.body.messages[1].content,/遗漏竞争优势/);
+});
+
 test('CLI never borrows the legacy gateway key when explicit official mode has no key',()=>{
   const f=fixture();
   const result=run(f,{
@@ -97,4 +116,18 @@ test('existing provider keeps its established chat request parameter contract',(
   const call=JSON.parse(fs.readFileSync(path.join(f.directory,'calls.jsonl'),'utf8').trim().split(/\r?\n/)[0]);
   assert.equal(call.body.max_completion_tokens,10000);
   assert.equal(call.body.max_tokens,undefined);
+});
+
+test('copy-specific policy enables translation while the global AI policy stays off',()=>{
+  const f=fixture();
+  const result=run(f,{
+    AI_API_CALL_POLICY:'off',MATERIAL_COPY_AI_POLICY:'allowed',
+    COPY_TRANSLATION_PRIMARY_PROVIDER:'dashscope',
+    DASHSCOPE_API_KEY:'dashscope-fixture-key',
+    DASHSCOPE_BASE_URL:'https://dashscope.fixture/compatible-mode/v1',
+    DASHSCOPE_TRANSLATION_MODEL:'qwen-plus-fixture',
+    DASHSCOPE_MT_MODEL:'qwen-mt-fixture',
+  });
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(fs.existsSync(path.join(f.directory,'calls.jsonl')),true);
 });

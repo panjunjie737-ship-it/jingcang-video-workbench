@@ -1,10 +1,21 @@
 import {mountAudioImport} from './audio-import.js';
 import {protectDraft} from './navigation-guard.js';
+export function syncSummary(value){
+  if(!value?.counts)return {label:'飞书回流状态暂不可读',tone:'muted'};
+  const {pending=0,failed=0,synced=0}=value.counts;
+  if(value.configured===false)return {label:`飞书尚未配置，本地已保留 ${pending+failed} 条`,tone:'muted'};
+  if(value.items?.some(item=>item.status==='pending'&&item.last_error?.includes('个人账号完成一次真实框架保存')))
+    return {label:'等待个人账号保存后回流飞书',tone:'muted'};
+  if(failed)return {label:`飞书同步失败 ${failed} 条`,tone:'error-text'};
+  if(pending)return {label:`飞书待同步 ${pending} 条`,tone:'muted'};
+  if(synced)return {label:`飞书已同步 ${synced} 条`,tone:'success-text'};
+  return {label:'尚无飞书回流里程碑',tone:'muted'};
+}
 export async function renderProduction(ctx,product,identifier,{view='audio'}={}){
   const {root,api,esc,navigate,isCurrent}=ctx;
   const base='/browser/production/'+encodeURIComponent(identifier),query='?product_id='+encodeURIComponent(product.product_id);
   const back='products/source/'+encodeURIComponent(product.product_id);
-  let state=await api(base+query),voices=[],catalog=null,timer,dirty=false,filter='custom',previewBusy=false,clipEnd=null;
+  let state=await api(base+query),sync=await api(base+'/feishu-sync'+query).catch(()=>null),voices=[],catalog=null,timer,dirty=false,filter='custom',previewBusy=false,clipEnd=null;
   voices=state.registered_voices||[];
   const alive=()=>isCurrent()&&root.isConnected;
   protectDraft(ctx,()=>dirty,'音色安排尚未保存，确定离开？');
@@ -15,6 +26,7 @@ export async function renderProduction(ctx,product,identifier,{view='audio'}={})
   const chosen=()=>voices.filter(v=>filter==='all'||(filter==='custom'?v.kind!=='system_voice':v.kind==='system_voice'));
   const option=v=>`<option value="${esc(v.id)}">${esc(v.name)} · ${names[v.kind]}${v.created_time?' · '+esc(v.created_time):''}</option>`;
   function message(value,error=false){if(alive()){const el=root.querySelector('#production-message');el.textContent=value;el.classList.toggle('error-text',error);}}
+  async function refreshSync(){sync=await api(base+'/feishu-sync'+query).catch(()=>null);if(alive())draw();}
   function stopMedia(except){root.querySelectorAll('audio,video').forEach(el=>{if(el!==except)el.pause();});}
   function sourcePlay(row){
     const player=root.querySelector('#production-source');if(!player)return;
@@ -31,9 +43,10 @@ export async function renderProduction(ctx,product,identifier,{view='audio'}={})
     const old=root.querySelector('#production-source'),position=old?.currentTime||0,playing=old&&!old.paused;
     const busy=state.stage==='generating'||state.stage==='saving',ready=state.stage==='audio_ready';
     const rows=state.segments,labels=[...new Set(rows.map(r=>r.speaker))],available=chosen();
+    const syncState=syncSummary(sync),failedSync=(sync?.items||[]).filter(item=>item.status==='failed');
     root.innerHTML=`<nav class="product-breadcrumb"><button id="production-back">← 返回${esc(product.name)}框架库</button><span>/ ${view==='voices'?'角色音色':'口播与字幕'}</span></nav>
     <div class="page-head"><div><h1>${view==='voices'?'角色音色':'口播与字幕'}</h1><p>${esc(state.name)}</p><p>${state.saved?'框架已保存':'框架尚未保存成功'} · ${rows.length} 段文案 · ${labels.length} 位说话人</p></div><span class="badge">${esc(statusLabels[state.stage]||state.stage)}</span></div>
-    <div class="notice success"><p>${view==='voices'?'先保存各角色音色，并对照原片试听。音色已安排不代表已试听确认。':'按已保存角色音色制作口播，或导入已有分段录音。分镜与双语字幕以真实音轨时长为准。'}</p></div><div class="actions workflow-mode-link"><button id="production-switch">${view==='voices'?'下一步：口播与字幕':'查看或调整角色音色'}</button></div>
+    <div class="notice success"><p>${view==='voices'?'先保存各角色音色，并对照原片试听。音色已安排不代表已试听确认。':'按已保存角色音色制作口播，或导入已有分段录音。分镜与双语字幕以真实音轨时长为准。'}</p></div><section class="panel" data-feishu-sync><h2>飞书管理回流</h2><p class="${syncState.tone}">${esc(syncState.label)}。飞书断线不会影响本地制作；当前表仅回传剪辑人员、验收结果和退回原因，不会改写文案或制作内容。</p><div class="actions">${sync?.configured&&sync?.counts?.synced?'<button type="button" data-sync-pull>读取飞书管理字段</button>':''}${failedSync.map(item=>`<button type="button" data-sync-retry="${esc(item.id)}">重试 ${esc(item.event_type)}</button>`).join('')}</div></section><div class="actions workflow-mode-link"><button id="production-switch">${view==='voices'?'下一步：口播与字幕':'查看或调整角色音色'}</button></div>
     <section class="panel" data-production-view="materials"><h2>分镜素材可先准备</h2><p>按这 ${rows.length} 段文案整理画面分类、导入原素材、挑选候选镜头；不需要先生成口播。</p><button id="prepare-materials" class="primary" ${!state.saved?'disabled':''}>进入分镜素材准备 →</button></section>
     <section class="panel" id="audio-import-panel" data-production-view="audio"></section>
     <section class="panel" data-production-view="voices"><h2>MiniMax 连接与我的音色</h2><p>当前连接：<strong>${esc(state.connection?.name||'MiniMax 官方')}</strong> · 泰语 · speech-2.8-hd。${state.key_configured?'凭据已加密保存；可先试听验证额度和音色。':'请先保存此连接的凭据。'}</p>
@@ -55,6 +68,8 @@ export async function renderProduction(ctx,product,identifier,{view='audio'}={})
     <section class="panel" data-production-view="audio" aria-live="polite"><h2>口播制作进度</h2><p id="production-progress">${state.stage==='failed'?'上次整条生成的结果（切换连接后不会自动重试，也不代表新连接测试结果）：':''}${esc(state.message)}${state.stage==='generating'?`（${state.completed_segments}/${rows.length}）`:''}</p>${ready?`<audio controls preload="metadata" src="${file('voiceover.wav')}"></audio><div class="actions"><button id="open-voiced-batches" class="primary">进入视频母版核对</button><a href="${file('production-package.zip')}">下载口播与分镜制作包</a><a href="${file('zh.srt')}">中文 SRT</a><a href="${file('th.srt')}">泰文 SRT</a></div><p>包含实际音轨、中泰字幕和分镜素材槽位；请先进入视频母版核对剧情、原片覆盖与替换范围，再准备分镜素材。</p>`:''}</section>`;
     root.querySelectorAll('[data-production-view]').forEach(el=>el.hidden=el.dataset.productionView!==view);
     root.querySelector('#production-switch').onclick=async()=>{try{if(dirty)await saveArrangement();clearTimeout(timer);navigate(back+'/production/'+encodeURIComponent(identifier)+(view==='voices'?'/audio':'/voices'));}catch(e){message(e.message,true);}};
+    root.querySelectorAll('[data-sync-retry]').forEach(button=>button.onclick=async()=>{button.disabled=true;try{await api(base+'/feishu-sync/'+encodeURIComponent(button.dataset.syncRetry)+'/retry'+query,'POST',{});await refreshSync();message('飞书回流记录已重新进入待同步队列。');}catch(e){message(e.message,true);button.disabled=false;}});
+    const pullFeedback=root.querySelector('[data-sync-pull]');if(pullFeedback)pullFeedback.onclick=async()=>{pullFeedback.disabled=true;try{const result=await api(base+'/management-feedback/pull'+query,'POST',{});await refreshSync();const value=result.feedback;message(`已读取飞书管理字段：${value.owner||'未指定负责人'} · ${value.review_status||'未设置审核状态'}。`);}catch(e){message(e.message,true);pullFeedback.disabled=false;}};
     if(view==='audio')mountAudioImport({host:root.querySelector('#audio-import-panel'),api,esc,base,query,isDirty:()=>dirty,navigate,materialRoute:back+'/production/'+encodeURIComponent(identifier)+'/materials',onReady:async()=>{const pending=state.voices;state=await api(base+query);if(dirty)state.voices=pending;if(alive()){draw();if(dirty)message('录音已导入；未保存的音色修改仍保留，请核对后保存。');}}});
     const player=root.querySelector('#production-source');if(player){player.currentTime=position;player.ontimeupdate=()=>{if(clipEnd!=null&&player.currentTime>=clipEnd){player.pause();clipEnd=null;}};player.onplay=()=>stopMedia(player);if(playing)player.play().catch(()=>{});}
     root.querySelectorAll('audio').forEach(p=>p.onplay=()=>stopMedia(p));

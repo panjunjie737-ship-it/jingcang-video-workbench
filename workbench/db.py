@@ -54,6 +54,9 @@ def init():
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,password TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('admin','reviewer','viewer')),active INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id TEXT REFERENCES users(id),expires REAL);
+    CREATE TABLE IF NOT EXISTS device_bindings(
+      token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),created TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS device_bindings_user ON device_bindings(user_id);
     CREATE TABLE IF NOT EXISTS api_tokens(token TEXT PRIMARY KEY,name TEXT,created TEXT);
     CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,config TEXT NOT NULL,
       revision INTEGER NOT NULL DEFAULT 1,active_build TEXT,created TEXT);
@@ -103,4 +106,6 @@ def init():
     ''')
     from .native_library import SCHEMA
     connection.executescript(SCHEMA)
+    from .feishu_backflow import SCHEMA as FEISHU_BACKFLOW_SCHEMA
+    connection.executescript(FEISHU_BACKFLOW_SCHEMA)
     connection.close()

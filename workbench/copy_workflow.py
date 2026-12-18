@@ -798,6 +798,11 @@ def recover():
                 except (service.DomainError,OSError):pass
 
 
+def production_document(state):
+    """Build one stable production identity per classified copy revision."""
+    result=document(state)
+    result['request_id']=str(uuid.uuid5(uuid.NAMESPACE_URL,f"jingcang-copy:{state['id']}:{state['copy']['revision']}"))
+    return result
 def document(state):
     draft=state['copy'];classification=draft.get('classification')
     if not classification or classification['basis']!=basis(draft) or not view(state)['can_classify']:raise service.DomainError('请先整理文案、更新泰文，再进入内容分类。',409)

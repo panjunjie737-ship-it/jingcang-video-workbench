@@ -70,6 +70,27 @@ def test_nonzero_media_failure_has_correct_stage_without_raw_details(monkeypatch
     assert SECRET not in str(raised.value)
 
 
+def test_whisper_model_prefers_engine_medium_and_falls_back_to_legacy_small(tmp_path,monkeypatch):
+    engine=tmp_path/'engine';(engine/'models').mkdir(parents=True)
+    legacy=tmp_path/'legacy';(legacy/'models').mkdir(parents=True)
+    small=legacy/'models/ggml-small.bin';small.write_bytes(b'small')
+    monkeypatch.setattr(service,'settings',lambda:{'engine':engine})
+    monkeypatch.setattr(intake,'LEGACY',legacy)
+    monkeypatch.delenv('MATERIAL_WHISPER_MODEL',raising=False)
+
+    assert intake.whisper_model()==small
+    medium=engine/'models/ggml-medium.bin';medium.write_bytes(b'medium')
+    assert intake.whisper_model()==medium
+
+
+def test_explicit_whisper_model_must_exist(tmp_path,monkeypatch):
+    missing=tmp_path/'missing-model.bin'
+    monkeypatch.setenv('MATERIAL_WHISPER_MODEL',str(missing))
+
+    with pytest.raises(service.DomainError,match='Whisper'):
+        intake.whisper_model()
+
+
 def test_download_attempts_never_reuse_failed_partial_files(isolated,monkeypatch):
     state,directory,_=isolated;attempts=[]
     def download(args,timeout=180,*,stage='media'):

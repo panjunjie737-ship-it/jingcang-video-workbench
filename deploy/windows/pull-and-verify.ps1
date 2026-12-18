@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory = $true)][string]$RepositoryRoot,
   [Parameter(Mandatory = $true)][string]$Python,
   [string]$ServiceName = '',
+  [string]$CentralTaskName = '',
   [switch]$RestartLocal,
   [string]$GitHubRepository = 'panjunjie737-ship-it/jingcang-video-workbench'
 )
@@ -112,6 +113,9 @@ try {
 
   if ($ServiceName) {
     Restart-Service -Name $ServiceName -ErrorAction Stop
+  }
+  elseif ($CentralTaskName -and (Test-Path -LiteralPath (Join-Path $RepositoryRoot 'data\central-server-plan.json'))) {
+    & (Join-Path $RepositoryRoot 'deploy\windows\restart-central.ps1') -RepositoryRoot $RepositoryRoot -Python $Python -TaskName $CentralTaskName
   }
   elseif ($RestartLocal) {
     & (Join-Path $RepositoryRoot 'deploy\windows\restart-local.ps1') -RepositoryRoot $RepositoryRoot -Python $Python

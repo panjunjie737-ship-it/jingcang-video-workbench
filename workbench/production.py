@@ -74,6 +74,16 @@ def observe(identifier,product_id,job):
             state['message']=job.get('message','正在保存框架')
             if state['stage'] in {'saving','save_failed'}:state['stage']='saving'
         write(state)
+    if job['status']=='saved':
+        from . import feishu_backflow
+        saved=job.get('result') or {}
+        feishu_backflow.safe_enqueue('framework_saved',identifier,product_id,{
+            'revision':saved.get('revision') or state.get('updated'),
+            'framework_id':saved.get('framework_id',''),
+            'framework_name':state.get('name',''),
+            'stage':'voice_setup',
+            'segment_count':len(state.get('document',{}).get('segments',[])),
+        })
 
 def view(state):
     result=copy.deepcopy(state);result.pop('document',None);result['key_configured']=minimax_audio.configured()
@@ -176,6 +186,13 @@ def _run(identifier,product_id):
             for s in slots:archive.writestr('shots/'+s['id']+'/',b'')
         state.pop('audio_bundle',None)
         state.update(stage='audio_ready',message='泰语口播与新时轴中泰字幕已生成；制作清单已建立，待匹配素材后才能合成成片。');write(state)
+        from . import feishu_backflow
+        feishu_backflow.safe_enqueue('voice_ready',identifier,product_id,{
+            'revision':state.get('voice_revision',0),
+            'framework_revision':(state.get('saved') or {}).get('revision',''),
+            'framework_name':state.get('name',''),
+            'stage':'audio_ready','segment_count':len(slots),
+        })
         if timing_operation:
             try:workflow_timing.finish(intake_id,product_id,timing_operation)
             except (service.DomainError,OSError):pass
