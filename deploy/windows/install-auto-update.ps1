@@ -2,6 +2,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$RepositoryRoot,
   [Parameter(Mandatory = $true)][string]$Python,
+  [string]$Git = '',
   [string]$TaskName = 'Jingcang Auto Update',
   [string]$CentralTaskName = 'Jingcang Central Server',
   [ValidateRange(5, 1440)][int]$IntervalMinutes = 15,
@@ -11,6 +12,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $Python = (Resolve-Path -LiteralPath $Python).Path
+if ($Git) {
+  $Git = (Resolve-Path -LiteralPath $Git).Path
+}
+else {
+  $Git = (Get-Command git.exe -ErrorAction Stop).Source
+}
 $updateScript = Join-Path $RepositoryRoot 'deploy\windows\pull-and-verify.ps1'
 if (-not (Test-Path -LiteralPath $updateScript -PathType Leaf)) {
   throw 'The Jingcang updater script is missing.'
@@ -19,11 +26,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $RepositoryRoot '.git'))) {
   throw 'RepositoryRoot is not a Git checkout. Clone the repository instead of using a source ZIP when enabling automatic updates.'
 }
 
-$arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $updateScript + '" -RepositoryRoot "' + $RepositoryRoot + '" -Python "' + $Python + '" -CentralTaskName "' + $CentralTaskName + '" -RestartLocal'
+$arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $updateScript + '" -RepositoryRoot "' + $RepositoryRoot + '" -Python "' + $Python + '" -Git "' + $Git + '" -CentralTaskName "' + $CentralTaskName + '" -RestartLocal'
 $plan = [ordered]@{
   task_name = $TaskName
   repository_root = $RepositoryRoot
   python = $Python
+  git = $Git
   principal = 'S4U'
   interval_minutes = $IntervalMinutes
   triggers = @('startup', 'every-15-minutes')

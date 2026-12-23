@@ -2,6 +2,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$RepositoryRoot,
   [Parameter(Mandatory = $true)][string]$Python,
+  [Parameter(Mandatory = $true)][string]$Git,
   [string]$ServiceName = '',
   [string]$CentralTaskName = '',
   [switch]$RestartLocal,
@@ -11,6 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $Python = (Resolve-Path -LiteralPath $Python).Path
+$Git = (Resolve-Path -LiteralPath $Git).Path
 $statusPath = Join-Path $RepositoryRoot 'data\update-status.json'
 $validationRoot = $null
 $current = ''
@@ -52,21 +54,23 @@ try {
   if (-not (Test-Path -LiteralPath '.git' -PathType Container)) {
     throw 'RepositoryRoot is not a Git checkout.'
   }
-  if (git status --porcelain) {
+  $dirty = & $Git status --porcelain
+  if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the production checkout.' }
+  if ($dirty) {
     throw 'Production checkout has local changes; refusing to overwrite them.'
   }
 
-  git fetch --prune origin main
+  & $Git fetch --prune origin main
   if ($LASTEXITCODE -ne 0) { throw 'Could not fetch origin/main.' }
-  $current = (git rev-parse HEAD).Trim()
-  $target = (git rev-parse origin/main).Trim()
+  $current = (& $Git rev-parse HEAD).Trim()
+  $target = (& $Git rev-parse origin/main).Trim()
   if ($current -eq $target) {
     Write-UpdateStatus -Status 'current' -Message 'The local workbench already matches origin/main.'
     Write-Host "Already current: $current"
     exit 0
   }
 
-  git merge-base --is-ancestor $current $target
+  & $Git merge-base --is-ancestor $current $target
   if ($LASTEXITCODE -ne 0) {
     throw 'Production update is not a fast-forward.'
   }
@@ -87,17 +91,17 @@ try {
 
   $validationRoot = Join-Path ([IO.Path]::GetTempPath()) ("jingcang-verify-" + $target.Substring(0, 12))
   if (Test-Path -LiteralPath $validationRoot) {
-    git worktree remove --force $validationRoot 2>$null
+    & $Git worktree remove --force $validationRoot 2>$null
     if (Test-Path -LiteralPath $validationRoot) {
       Remove-Item -LiteralPath $validationRoot -Recurse -Force
     }
   }
-  git worktree add --detach $validationRoot $target
+  & $Git worktree add --detach $validationRoot $target
   if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated update validation checkout.' }
 
   Copy-Item -LiteralPath (Join-Path $validationRoot 'settings.example.json') -Destination (Join-Path $validationRoot 'settings.json')
   $requirementsChanged = $false
-  git diff --quiet $current $target -- requirements.txt requirements-dev.txt
+  & $Git diff --quiet $current $target -- requirements.txt requirements-dev.txt
   if ($LASTEXITCODE -eq 1) { $requirementsChanged = $true }
   elseif ($LASTEXITCODE -ne 0) { throw 'Could not compare dependency manifests.' }
   if ($requirementsChanged) {
@@ -120,11 +124,11 @@ try {
   }
 
   Set-Location -LiteralPath $RepositoryRoot
-  git worktree remove --force $validationRoot
+  & $Git worktree remove --force $validationRoot
   if ($LASTEXITCODE -ne 0) { throw 'Could not remove the update validation checkout.' }
   $validationRoot = $null
 
-  git merge --ff-only $target
+  & $Git merge --ff-only $target
   if ($LASTEXITCODE -ne 0) { throw 'Could not activate the verified update.' }
   $activated = $true
 
@@ -136,12 +140,12 @@ catch {
   $failureMessage = $_.Exception.Message
   if ($validationRoot -and (Test-Path -LiteralPath $validationRoot)) {
     Set-Location -LiteralPath $RepositoryRoot
-    git worktree remove --force $validationRoot 2>$null
+    & $Git worktree remove --force $validationRoot 2>$null
   }
   if ($activated -and $current) {
     try {
       Set-Location -LiteralPath $RepositoryRoot
-      git reset --hard $current
+      & $Git reset --hard $current
       if ($LASTEXITCODE -ne 0) { throw "Could not reset the production checkout to $current." }
       Restart-ActiveWorkbench
       $failureMessage += " Rollback restored $current and restarted the previous version."

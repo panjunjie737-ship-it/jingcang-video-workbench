@@ -173,11 +173,13 @@ def test_windows_auto_update_installer_schedules_verified_local_sync():
     assert plan["task_name"] == "Jingcang Auto Update"
     assert plan["principal"] == "S4U"
     assert plan["interval_minutes"] == 15
+    assert PureWindowsPath(plan["git"]).is_absolute()
     assert PureWindowsPath(plan["repository_root"]).is_absolute()
     assert plan["repository_root"] in plan["command"]
     assert plan["triggers"] == ["startup", "every-15-minutes"]
     assert "pull-and-verify.ps1" in plan["command"]
     assert '-CentralTaskName "Jingcang Central Server"' in plan["command"]
+    assert '-Git "' in plan["command"]
 
     script = installer.read_text(encoding="utf-8")
     assert "-LogonType S4U" in script
@@ -191,8 +193,8 @@ def test_windows_updater_validates_target_before_activation():
         encoding="utf-8"
     )
 
-    validation = updater.index("git worktree add")
-    activation = updater.index("git merge --ff-only")
+    validation = updater.index("& $Git worktree add")
+    activation = updater.index("& $Git merge --ff-only")
     assert validation < activation
     assert "public-ci" in updater
     assert "scripts\\public_repo_audit.py" in updater
@@ -201,6 +203,9 @@ def test_windows_updater_validates_target_before_activation():
     assert "restart-central.ps1" in updater
     assert updater.index("CentralTaskName") < updater.index("RestartLocal")
     assert "Write-UpdateStatus -Status 'checking'" in updater
+    assert "[string]$Git" in updater
+    assert "& $Git fetch" in updater
+    assert "Production checkout has local changes" in updater
 
 
 def test_windows_updater_rolls_back_a_failed_activation():
@@ -209,7 +214,7 @@ def test_windows_updater_rolls_back_a_failed_activation():
     )
 
     assert "$activated = $true" in updater
-    assert "git reset --hard $current" in updater
+    assert "& $Git reset --hard $current" in updater
     assert "Rollback restored" in updater
 
 
