@@ -46,6 +46,12 @@ function Restart-ActiveWorkbench {
     & (Join-Path $RepositoryRoot 'deploy\windows\restart-local.ps1') -RepositoryRoot $RepositoryRoot -Python $Python
     if ($LASTEXITCODE -ne 0) { throw 'Local workbench restart failed.' }
   }
+  $publicPlanPath = Join-Path $RepositoryRoot 'data\public-entry-plan.json'
+  if (Test-Path -LiteralPath $publicPlanPath -PathType Leaf) {
+    $publicPlan = Get-Content -Raw -Encoding UTF8 $publicPlanPath | ConvertFrom-Json
+    & (Join-Path $RepositoryRoot 'deploy\windows\restart-public.ps1') -RepositoryRoot $RepositoryRoot -Python $Python -TaskName $publicPlan.task_name -Port ([int]$publicPlan.port)
+    if ($LASTEXITCODE -ne 0) { throw 'Public workbench restart failed.' }
+  }
 }
 
 try {
