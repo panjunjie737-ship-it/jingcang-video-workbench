@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Python,
   [string]$TaskName = 'Jingcang Auto Update',
   [string]$CentralTaskName = 'Jingcang Central Server',
+  [ValidateRange(5, 1440)][int]$IntervalMinutes = 15,
   [switch]$DryRun
 )
 
@@ -23,7 +24,9 @@ $plan = [ordered]@{
   task_name = $TaskName
   repository_root = $RepositoryRoot
   python = $Python
-  triggers = @('logon', 'daily-04:00')
+  principal = 'S4U'
+  interval_minutes = $IntervalMinutes
+  triggers = @('startup', 'every-15-minutes')
   command = 'powershell.exe ' + $arguments
 }
 if ($DryRun) {
@@ -34,14 +37,14 @@ if ($DryRun) {
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $RepositoryRoot
 $triggers = @(
-  New-ScheduledTaskTrigger -AtLogOn -User $identity
-  New-ScheduledTaskTrigger -Daily -At '04:00'
+  New-ScheduledTaskTrigger -AtStartup
+  New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
 )
-$principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfIdle -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
-$task = New-ScheduledTask -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Description 'Pull only verified Jingcang main updates, validate them locally, and restart the local workbench.'
+$principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType S4U -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$task = New-ScheduledTask -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Description 'Pull only verified Jingcang main updates, validate them locally, and restart the central workbench with automatic rollback.'
 Register-ScheduledTask -TaskName $TaskName -InputObject $task -Force | Out-Null
 
 Write-Host "Installed scheduled task: $TaskName"
-Write-Host 'The task checks at Windows logon and daily at 04:00 when the computer is idle.'
+Write-Host ("The task checks at startup and every $IntervalMinutes minutes without waiting for an interactive login or idle state.")
 Write-Host ('Update status: ' + (Join-Path $RepositoryRoot 'data\update-status.json'))

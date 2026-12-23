@@ -15,6 +15,7 @@ $statusPath = Join-Path $RepositoryRoot 'data\update-status.json'
 $validationRoot = $null
 $current = ''
 $target = ''
+$activated = $false
 
 function Write-UpdateStatus {
   param([string]$Status, [string]$Message)
@@ -31,7 +32,22 @@ function Write-UpdateStatus {
   Move-Item -LiteralPath $temporary -Destination $statusPath -Force
 }
 
+function Restart-ActiveWorkbench {
+  if ($ServiceName) {
+    Restart-Service -Name $ServiceName -ErrorAction Stop
+  }
+  elseif ($CentralTaskName -and (Test-Path -LiteralPath (Join-Path $RepositoryRoot 'data\central-server-plan.json'))) {
+    & (Join-Path $RepositoryRoot 'deploy\windows\restart-central.ps1') -RepositoryRoot $RepositoryRoot -Python $Python -TaskName $CentralTaskName
+    if ($LASTEXITCODE -ne 0) { throw 'Central workbench restart failed.' }
+  }
+  elseif ($RestartLocal) {
+    & (Join-Path $RepositoryRoot 'deploy\windows\restart-local.ps1') -RepositoryRoot $RepositoryRoot -Python $Python
+    if ($LASTEXITCODE -ne 0) { throw 'Local workbench restart failed.' }
+  }
+}
+
 try {
+  Write-UpdateStatus -Status 'checking' -Message 'Checking origin/main for a verified update.'
   Set-Location -LiteralPath $RepositoryRoot
   if (-not (Test-Path -LiteralPath '.git' -PathType Container)) {
     throw 'RepositoryRoot is not a Git checkout.'
@@ -110,24 +126,30 @@ try {
 
   git merge --ff-only $target
   if ($LASTEXITCODE -ne 0) { throw 'Could not activate the verified update.' }
+  $activated = $true
 
-  if ($ServiceName) {
-    Restart-Service -Name $ServiceName -ErrorAction Stop
-  }
-  elseif ($CentralTaskName -and (Test-Path -LiteralPath (Join-Path $RepositoryRoot 'data\central-server-plan.json'))) {
-    & (Join-Path $RepositoryRoot 'deploy\windows\restart-central.ps1') -RepositoryRoot $RepositoryRoot -Python $Python -TaskName $CentralTaskName
-  }
-  elseif ($RestartLocal) {
-    & (Join-Path $RepositoryRoot 'deploy\windows\restart-local.ps1') -RepositoryRoot $RepositoryRoot -Python $Python
-  }
-  Write-UpdateStatus -Status 'updated' -Message 'Verified origin/main and activated the update.'
+  Restart-ActiveWorkbench
+  Write-UpdateStatus -Status 'updated' -Message 'Verified origin/main, activated the update, and passed the service health check.'
   Write-Host "Activated $target"
 }
 catch {
+  $failureMessage = $_.Exception.Message
   if ($validationRoot -and (Test-Path -LiteralPath $validationRoot)) {
     Set-Location -LiteralPath $RepositoryRoot
     git worktree remove --force $validationRoot 2>$null
   }
-  Write-UpdateStatus -Status 'failed' -Message $_.Exception.Message
-  throw
+  if ($activated -and $current) {
+    try {
+      Set-Location -LiteralPath $RepositoryRoot
+      git reset --hard $current
+      if ($LASTEXITCODE -ne 0) { throw "Could not reset the production checkout to $current." }
+      Restart-ActiveWorkbench
+      $failureMessage += " Rollback restored $current and restarted the previous version."
+    }
+    catch {
+      $failureMessage += " Rollback failed: $($_.Exception.Message)"
+    }
+  }
+  Write-UpdateStatus -Status 'failed' -Message $failureMessage
+  throw $failureMessage
 }
