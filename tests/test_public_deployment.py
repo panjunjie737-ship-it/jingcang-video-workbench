@@ -115,7 +115,7 @@ def test_public_ci_creates_runtime_settings_before_importing_workbench():
     assert (ROOT / "configs" / "eye_mask.json").is_file()
 
 
-def test_github_pages_publishes_a_static_download_portal():
+def test_github_pages_links_to_authenticated_online_workbench():
     workflow_path = ROOT / ".github" / "workflows" / "pages.yml"
     portal_path = ROOT / "site" / "index.html"
 
@@ -135,10 +135,10 @@ def test_github_pages_publishes_a_static_download_portal():
     assert "path: site" in workflow
 
     assert "镜仓" in portal
-    assert "Windows 本地工作台" in portal
+    assert "https://pc-202606171105.tailfad752.ts.net/" in portal
     assert "archive/refs/heads/main.zip" in portal
-    assert "actions/workflows/ci.yml" in portal
-    assert "GitHub Pages 不运行 FastAPI" in portal
+    assert "登录员工账号" in portal
+    assert "GitHub 页面是公开入口" in portal
     assert not (ROOT / "site" / "CNAME").exists()
 
 
