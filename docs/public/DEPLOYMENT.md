@@ -8,7 +8,13 @@
 
 推送 `main` 中的 `site/` 或 Pages 工作流后，GitHub Actions 会自动更新该地址，不需要购买或配置独立域名。GitHub Pages 只托管静态入口，不能运行 FastAPI、FFmpeg、视觉模型或 CapCut，也不能访问同事电脑的盘符。完整处理能力仍由 Windows 本机工作台提供。
 
-## 上线前提
+## 当前无独立域名的在线试运行
+
+GitHub 页面 `https://panjunjie737-ship-it.github.io/jingcang-video-workbench/` 已提供“打开在线镜仓”入口。实际工作台运行在现有 Windows 后台，通过 Tailscale Funnel 发布为 `https://pc-202606171105.tailfad752.ts.net/`。浏览器用户不必安装镜仓源码；独立 HTTPS 入口仅代理本机 `127.0.0.1:8768`，使用已有员工账号登录，安全 Cookie，匿名业务 API 返回 401。局域网 `192.168.5.10:8767` 继续独立运行，不通过 Funnel 暴露。两入口共享同一数据库和素材目录，后台 worker 只有一份。
+
+Tailscale 后台连接、Windows 主机和镜仓任务必须保持运行。公网地址能够访问登录页，不等于已经验证所有员工的真实账号登录、远程上传、长任务和 CapCut 本机导入；这些要按实际用户设备验收。服务器不能直接读取同事电脑的盘符，CapCut 本机导入仍由该电脑执行。
+
+## 长期生产上线前提
 
 - 一台独立 Windows 主机或虚拟机。不要把公开仓库的自动化任务直接接到装有公司素材和个人凭证的电脑。
 - 域名与 HTTPS 反向代理（Caddy、IIS 或 Nginx）。
